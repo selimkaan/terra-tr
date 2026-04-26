@@ -33,6 +33,7 @@ interface GameState {
 
   // Capture
   activeCapture: CaptureSession | null;
+  isMoving: boolean;
 
   // Squad (real-time presence — never stored)
   squadPresence: Record<string, SquadMember>;
@@ -49,6 +50,7 @@ interface GameState {
   startCapture: (session: CaptureStartResponse, baseId: string) => void;
   updateCaptureProgress: (cumulativeSecs: number, status: CaptureSession["status"]) => void;
   endCapture: () => void;
+  setIsMoving: (v: boolean) => void;
   updateSquadMember: (member: SquadMember) => void;
   removeSquadMember: (playerId: string) => void;
   setFtueStep: (step: number) => void;
@@ -61,6 +63,7 @@ export const useGameStore = create<GameState>((set) => ({
   userLat: null,
   userLon: null,
   activeCapture: null,
+  isMoving: false,
   squadPresence: {},
   ftueStep: 0,
 
@@ -89,7 +92,8 @@ export const useGameStore = create<GameState>((set) => ({
         : null,
     })),
 
-  endCapture: () => set({ activeCapture: null }),
+  endCapture: () => set({ activeCapture: null, isMoving: false }),
+  setIsMoving: (v) => set({ isMoving: v }),
 
   updateSquadMember: (member) =>
     set((s) => ({
