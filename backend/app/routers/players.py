@@ -127,6 +127,16 @@ def get_stats(player_id: str, db=Depends(get_db)):
     return {**player.data[0], "trophies": trophies.data}
 
 
+@router.post("/me/premium")
+def activate_premium(
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    """Activate premium for the current player. No payment required for now."""
+    db.table("players").update({"is_premium": True}).eq("id", player["id"]).execute()
+    return {**player, "is_premium": True}
+
+
 @router.post("/me/push-token")
 def register_push_token(
     token: str,

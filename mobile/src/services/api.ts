@@ -48,6 +48,8 @@ export const playersApi = {
   getMe: () => request<Player>("GET", "/v1/players/me"),
   getStats: (playerId: string) =>
     request<PlayerStats>("GET", `/v1/players/${playerId}/stats`),
+  activatePremium: () =>
+    request<Player>("POST", "/v1/players/me/premium"),
   search: (username: string) =>
     request<{ players: Player[] }>("GET", "/v1/players/search", undefined, { username }),
 };
@@ -140,6 +142,7 @@ export interface Player {
   season_points: number;
   capture_tokens: number;
   ftue_completed: boolean;
+  is_premium: boolean;
 }
 
 export interface PlayerStats extends Player {

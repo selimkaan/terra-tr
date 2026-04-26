@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert } from "react-native";
 import { playersApi, PlayerStats } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
 
@@ -13,8 +13,10 @@ function xpToLevel(xp: number): { level: number; progress: number; nextXp: numbe
 
 export default function ProfileScreen() {
   const player = useGameStore((s) => s.player);
+  const setPlayer = useGameStore((s) => s.setPlayer);
   const [stats, setStats] = useState<PlayerStats | null>(null);
   const [loading, setLoading] = useState(false);
+  const [premiumLoading, setPremiumLoading] = useState(false);
 
   useEffect(() => {
     if (!player?.id) return;
@@ -24,6 +26,19 @@ export default function ProfileScreen() {
       .finally(() => setLoading(false));
   }, [player?.id]);
 
+  const handleActivatePremium = async () => {
+    setPremiumLoading(true);
+    try {
+      const updated = await playersApi.activatePremium();
+      setPlayer(updated);
+      Alert.alert("Premium activated!", "Unlimited capture tokens. Go dominate.");
+    } catch (e: any) {
+      Alert.alert("Error", e.message);
+    } finally {
+      setPremiumLoading(false);
+    }
+  };
+
   if (loading || !stats) {
     return <ActivityIndicator color="#4CAF50" style={{ flex: 1, backgroundColor: "#0D0D0D" }} />;
   }
@@ -31,9 +46,36 @@ export default function ProfileScreen() {
   const { level, progress, nextXp } = xpToLevel(stats.xp);
   const distKm = (stats.distance_walked_m / 1000).toFixed(1);
 
+  const isPremium = player?.is_premium ?? false;
+
   return (
     <ScrollView style={styles.container}>
-      <Text style={styles.username}>{stats.username ?? "Anonymous"}</Text>
+      <View style={styles.usernameRow}>
+        <Text style={styles.username}>{stats.username ?? "Anonymous"}</Text>
+        {isPremium && <View style={styles.premiumBadge}><Text style={styles.premiumBadgeText}>PREMIUM</Text></View>}
+      </View>
+
+      {/* Premium card */}
+      <View style={[styles.premiumCard, isPremium && styles.premiumCardActive]}>
+        <View style={styles.premiumCardLeft}>
+          <Text style={styles.premiumIcon}>⚡</Text>
+          <View>
+            <Text style={styles.premiumTitle}>{isPremium ? "Premium Active" : "Terra Premium"}</Text>
+            <Text style={styles.premiumSub}>
+              {isPremium ? "Unlimited capture tokens" : "Unlimited tokens · No daily cap"}
+            </Text>
+          </View>
+        </View>
+        {!isPremium && (
+          <Pressable
+            style={[styles.premiumBtn, premiumLoading && { opacity: 0.5 }]}
+            onPress={handleActivatePremium}
+            disabled={premiumLoading}
+          >
+            <Text style={styles.premiumBtnText}>{premiumLoading ? "..." : "Activate"}</Text>
+          </Pressable>
+        )}
+      </View>
 
       {/* XP level */}
       <View style={styles.card}>
@@ -86,7 +128,28 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#0D0D0D", paddingTop: 56, paddingHorizontal: 20 },
-  username: { color: "#FFF", fontSize: 26, fontWeight: "800", marginBottom: 20 },
+  usernameRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 20 },
+  username: { color: "#FFF", fontSize: 26, fontWeight: "800" },
+  premiumBadge: { backgroundColor: "#FFD700", borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
+  premiumBadgeText: { color: "#000", fontSize: 10, fontWeight: "800", letterSpacing: 1 },
+  premiumCard: {
+    backgroundColor: "#1A1A1A",
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    borderColor: "#2A2A2A",
+  },
+  premiumCardActive: { borderColor: "#FFD700", backgroundColor: "#1A1500" },
+  premiumCardLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
+  premiumIcon: { fontSize: 28 },
+  premiumTitle: { color: "#FFF", fontSize: 15, fontWeight: "700" },
+  premiumSub: { color: "#888", fontSize: 12, marginTop: 2 },
+  premiumBtn: { backgroundColor: "#FFD700", borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
+  premiumBtnText: { color: "#000", fontSize: 14, fontWeight: "800" },
   card: { backgroundColor: "#1A1A1A", borderRadius: 14, padding: 16, marginBottom: 16 },
   cardTitle: { color: "#FFF", fontSize: 18, fontWeight: "700", marginBottom: 8 },
   cardSub: { color: "#888", fontSize: 13, marginTop: 6 },

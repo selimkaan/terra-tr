@@ -74,7 +74,9 @@ export default function MapScreen() {
     <View style={styles.hud}>
       <View style={styles.hudRow}>
         <Text style={styles.hudLabel}>Tokens</Text>
-        <Text style={styles.hudValue}>{player?.capture_tokens ?? 0}/5</Text>
+        <Text style={[styles.hudValue, player?.is_premium && { color: "#FFD700" }]}>
+          {player?.is_premium ? "∞" : `${player?.capture_tokens ?? 0}/5`}
+        </Text>
       </View>
       <View style={styles.hudDivider} />
       <View style={styles.hudRow}>

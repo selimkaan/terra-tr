@@ -55,8 +55,8 @@ def start_capture(
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
 ):
-    # 1. Check capture tokens
-    if player["capture_tokens"] <= 0:
+    # 1. Check capture tokens (premium players have unlimited)
+    if not player.get("is_premium") and player["capture_tokens"] <= 0:
         raise HTTPException(status_code=400, detail="No capture tokens remaining today")
 
     # 2. Load base and ownership
@@ -90,11 +90,11 @@ def start_capture(
     if existing.data:
         raise HTTPException(status_code=409, detail="Another player is already capturing this base")
 
-    # 6. Consume one token
-    db.table("players").update({
-        "capture_tokens": player["capture_tokens"] - 1,
-        "last_active_at": datetime.now(timezone.utc).isoformat(),
-    }).eq("id", player["id"]).execute()
+    # 6. Consume one token (premium players are exempt)
+    token_update = {"last_active_at": datetime.now(timezone.utc).isoformat()}
+    if not player.get("is_premium"):
+        token_update["capture_tokens"] = player["capture_tokens"] - 1
+    db.table("players").update(token_update).eq("id", player["id"]).execute()
 
     # 7. Create session
     session = db.table("capture_sessions").insert({
