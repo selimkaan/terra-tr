@@ -65,9 +65,32 @@ export default function MapScreen() {
     }
   }, [userLat, userLon]);
 
+  const teamBases = player?.team_id
+    ? bases.filter((b) => b.team_id === player.team_id).length
+    : 0;
+  const ptsPerHour = teamBases * 10;
+
   const hudTokens = (
     <View style={styles.hud}>
-      <Text style={styles.hudText}>Tokens: {player?.capture_tokens ?? 0}/5</Text>
+      <View style={styles.hudRow}>
+        <Text style={styles.hudLabel}>Tokens</Text>
+        <Text style={styles.hudValue}>{player?.capture_tokens ?? 0}/5</Text>
+      </View>
+      <View style={styles.hudDivider} />
+      <View style={styles.hudRow}>
+        <Text style={styles.hudLabel}>Earning</Text>
+        <Text style={styles.hudValue}>{ptsPerHour} pts/hr</Text>
+      </View>
+      <View style={styles.hudDivider} />
+      <View style={styles.hudRow}>
+        <Text style={styles.hudLabel}>Captured</Text>
+        <Text style={styles.hudValue}>{teamBases}</Text>
+      </View>
+      <View style={styles.hudDivider} />
+      <View style={styles.hudRow}>
+        <Text style={styles.hudLabel}>Season</Text>
+        <Text style={styles.hudValue}>{player?.season_points ?? 0} pts</Text>
+      </View>
     </View>
   );
 
@@ -234,12 +257,23 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 56,
     right: 16,
-    backgroundColor: "rgba(0,0,0,0.7)",
+    backgroundColor: "rgba(0,0,0,0.8)",
     borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 10,
+    minWidth: 130,
+    borderWidth: 1,
+    borderColor: "#222",
   },
-  hudText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
+  hudRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 3,
+  },
+  hudLabel: { color: "#888", fontSize: 11, fontWeight: "500" },
+  hudValue: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+  hudDivider: { height: 1, backgroundColor: "#1E1E1E", marginVertical: 2 },
   tutorialBtn: {
     position: "absolute",
     bottom: 32,
