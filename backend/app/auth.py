@@ -1,0 +1,47 @@
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from jose import jwt, jwk, JWTError
+from app.database import get_db
+
+security = HTTPBearer()
+
+# Supabase project uses ES256 — public key from JWKS endpoint
+_SUPABASE_JWK = {
+    "alg": "ES256",
+    "crv": "P-256",
+    "kty": "EC",
+    "use": "sig",
+    "x": "vLwj1Sjsx18HXXPwD2uQYmq69sZLEQD_QLNqfeE6s50",
+    "y": "I94I0VxlqFyPfg2r7XEruJFBExoz55N5t11T7Z-jAzw",
+}
+_PUBLIC_KEY = jwk.construct(_SUPABASE_JWK, algorithm="ES256")
+
+
+def decode_supabase_token(token: str) -> str:
+    """Decode a Supabase JWT and return the auth_id (sub claim)."""
+    try:
+        payload = jwt.decode(
+            token,
+            _PUBLIC_KEY,
+            algorithms=["ES256"],
+            options={"verify_aud": False},
+        )
+        auth_id = payload.get("sub")
+        if not auth_id:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        return auth_id
+    except JWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+
+
+async def get_current_player(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db=Depends(get_db),
+) -> dict:
+    auth_id = decode_supabase_token(credentials.credentials)
+
+    result = db.table("players").select("*").eq("auth_id", auth_id).limit(1).execute()
+    if not result.data:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Player not found")
+
+    return result.data[0]

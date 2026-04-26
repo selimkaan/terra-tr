@@ -1,0 +1,143 @@
+"""
+Player bootstrap — handles anonymous play (FTUE) and account creation.
+"""
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import BaseModel
+
+from app.database import get_db
+from app.auth import get_current_player, security, decode_supabase_token
+
+router = APIRouter()
+
+
+class BootstrapRequest(BaseModel):
+    city_id: str
+
+
+class CreateAccountRequest(BaseModel):
+    username: str
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    city_id: str
+
+
+@router.post("/bootstrap")
+async def bootstrap(
+    body: BootstrapRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db=Depends(get_db),
+):
+    """
+    Called on first launch before account creation.
+    Creates an anonymous player record linked to the Supabase auth user.
+    """
+    auth_id = decode_supabase_token(credentials.credentials)
+
+    city = db.table("cities").select("id").eq("id", body.city_id).limit(1).execute()
+    if not city.data:
+        raise HTTPException(status_code=404, detail="City not found")
+
+    existing = db.table("players").select("id").eq("auth_id", auth_id).limit(1).execute()
+    if existing.data:
+        return {"player_id": existing.data[0]["id"]}
+
+    player = db.table("players").insert({
+        "auth_id": auth_id,
+        "city_id": body.city_id,
+        "capture_tokens": 5,
+    }).execute()
+
+    return {"player_id": player.data[0]["id"]}
+
+
+@router.post("/register")
+async def register(
+    body: RegisterRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db=Depends(get_db),
+):
+    """
+    Called after Supabase sign-up. Creates a named player record in one shot.
+    Returns the full player object.
+    """
+    auth_id = decode_supabase_token(credentials.credentials)
+
+    city = db.table("cities").select("id").eq("id", body.city_id).limit(1).execute()
+    if not city.data:
+        raise HTTPException(status_code=404, detail="City not found")
+
+    existing = db.table("players").select("*").eq("auth_id", auth_id).limit(1).execute()
+    if existing.data:
+        return existing.data[0]
+
+    taken = db.table("players").select("id").eq("username", body.username).limit(1).execute()
+    if taken.data:
+        raise HTTPException(status_code=409, detail="Username already taken")
+
+    player = db.table("players").insert({
+        "auth_id": auth_id,
+        "username": body.username,
+        "city_id": body.city_id,
+        "capture_tokens": 5,
+        "ftue_completed": False,
+    }).execute()
+
+    return player.data[0]
+
+
+@router.post("/me/account")
+def create_account(
+    body: CreateAccountRequest,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    """Elevate anonymous player to named account after FTUE completion."""
+    if player.get("username"):
+        raise HTTPException(status_code=400, detail="Account already created")
+
+    existing = db.table("players").select("id").eq("username", body.username).limit(1).execute()
+    if existing.data:
+        raise HTTPException(status_code=409, detail="Username already taken")
+
+    db.table("players").update({
+        "username": body.username,
+        "ftue_completed": True,
+    }).eq("id", player["id"]).execute()
+
+    return {"username": body.username, "player_id": player["id"]}
+
+
+@router.get("/me")
+def get_me(player: dict = Depends(get_current_player)):
+    return player
+
+
+@router.get("/{player_id}/stats")
+def get_stats(player_id: str, db=Depends(get_db)):
+    player = db.table("players").select(
+        "id, username, xp, total_points, season_points, all_time_captures, distance_walked_m"
+    ).eq("id", player_id).limit(1).execute()
+    if not player.data:
+        raise HTTPException(status_code=404, detail="Player not found")
+
+    trophies = db.table("trophies").select("*, seasons(season_num, city_id)").eq("player_id", player_id).execute()
+    return {**player.data[0], "trophies": trophies.data}
+
+
+@router.post("/me/push-token")
+def register_push_token(
+    token: str,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    db.table("players").update({"push_token": token}).eq("id", player["id"]).execute()
+    return {"status": "registered"}
+
+
+@router.get("/search")
+def search_by_username(username: str, db=Depends(get_db)):
+    players = db.table("players").select("id, username, city_id").ilike("username", f"%{username}%").limit(10).execute()
+    return {"players": players.data}

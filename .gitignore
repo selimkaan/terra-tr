@@ -1,0 +1,37 @@
+# macOS
+.DS_Store
+.Rhistory
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+*.tsbuildinfo
+
+# Expo build outputs
+ios/
+android/
+
+# Session state (ephemeral)
+production/session-state/
+production/session-logs/
+
+# IDE
+.idea/
+.vscode/
+*.swp
