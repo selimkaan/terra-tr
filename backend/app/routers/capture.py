@@ -30,6 +30,75 @@ CAPTURE_PTS_BASE = 50        # base capture award
 CAPTURE_PTS_STRONGHOLD = 20  # bonus for capturing a stronghold
 
 
+def _do_capture(player: dict, base_id: str, base_data: dict, session_id, db) -> dict:
+    """Transfer ownership, award points, log event. Returns the capture result dict."""
+    now = datetime.now(timezone.utc)
+    pts = CAPTURE_PTS_BASE
+    was_stronghold = base_data.get("is_stronghold", False)
+    if was_stronghold:
+        pts += CAPTURE_PTS_STRONGHOLD
+
+    season = db.table("seasons") \
+        .select("id") \
+        .eq("city_id", player["city_id"]) \
+        .is_("ended_at", "null") \
+        .order("season_num", desc=True) \
+        .limit(1) \
+        .maybe_single() \
+        .execute()
+    season_id = season.data["id"] if season.data else None
+
+    db.table("base_ownership").update({
+        "team_id":        player.get("team_id"),
+        "captured_by":    player["id"],
+        "captured_at":    now.isoformat(),
+        "lock_expires_at": (now + timedelta(hours=settings.capture_lock_hours)).isoformat(),
+        "consecutive_days": 0,
+        "is_stronghold":  False,
+        "season_id":      season_id,
+    }).eq("base_id", base_id).execute()
+
+    db.table("players").update({
+        "total_points":      player["total_points"] + pts,
+        "season_points":     player["season_points"] + pts,
+        "xp":                player["xp"] + pts,
+        "all_time_captures": player["all_time_captures"] + 1,
+        "last_active_at":    now.isoformat(),
+    }).eq("id", player["id"]).execute()
+
+    if player.get("team_id"):
+        team = db.table("teams").select("total_points, season_points").eq("id", player["team_id"]).limit(1).execute()
+        if team.data:
+            db.table("teams").update({
+                "total_points":  team.data[0]["total_points"] + pts,
+                "season_points": team.data[0]["season_points"] + pts,
+            }).eq("id", player["team_id"]).execute()
+
+    if session_id:
+        db.table("capture_sessions").update({"status": "success"}).eq("id", session_id).execute()
+
+    db.table("capture_events").insert({
+        "base_id":        base_id,
+        "attacker_id":    player["id"],
+        "attacker_team":  player.get("team_id"),
+        "defender_team":  base_data.get("team_id"),
+        "outcome":        "success",
+        "points_awarded": pts,
+        "was_stronghold": was_stronghold,
+        "started_at":     now.isoformat(),
+        "season_id":      season_id,
+    }).execute()
+
+    invalidate_player_cache(player["auth_id"])
+
+    return {
+        "outcome":        "success",
+        "points_awarded": pts,
+        "was_stronghold": was_stronghold,
+        "base_id":        base_id,
+    }
+
+
 class StartCaptureRequest(BaseModel):
     base_id: str
     lat: float
@@ -91,12 +160,18 @@ def start_capture(
         raise HTTPException(status_code=409, detail="Another player is already capturing this base")
 
     # 6. Consume one token (premium players are exempt)
-    token_update = {"last_active_at": datetime.now(timezone.utc).isoformat()}
     if not player.get("is_premium"):
-        token_update["capture_tokens"] = player["capture_tokens"] - 1
-    db.table("players").update(token_update).eq("id", player["id"]).execute()
+        db.table("players").update({
+            "capture_tokens": player["capture_tokens"] - 1,
+        }).eq("id", player["id"]).execute()
+        player = {**player, "capture_tokens": player["capture_tokens"] - 1}
 
-    # 7. Create session
+    # 7. Instant capture mode — skip session, complete immediately
+    if settings.instant_capture:
+        result = _do_capture(player, body.base_id, base_data, session_id=None, db=db)
+        return {"completed": True, **result}
+
+    # 8. Normal mode — create session and wait for walking heartbeats
     session = db.table("capture_sessions").insert({
         "base_id": body.base_id,
         "attacker_id": player["id"],
@@ -109,6 +184,7 @@ def start_capture(
     }).execute()
 
     return {
+        "completed": False,
         "session_id": session.data[0]["id"],
         "target_walk_secs": settings.capture_walk_secs,
         "message": f"Capture started. Walk within {settings.capture_radius_m}m for {settings.capture_walk_secs // 60} minutes.",
@@ -202,72 +278,7 @@ def complete_capture(
     if dist_m > settings.capture_radius_m:
         raise HTTPException(status_code=400, detail="Must be within capture radius to complete")
 
-    now = datetime.now(timezone.utc)
-    pts = CAPTURE_PTS_BASE
-    was_stronghold = bd.get("is_stronghold", False)
-    if was_stronghold:
-        pts += CAPTURE_PTS_STRONGHOLD
-
-    # Get active season
-    season = db.table("seasons") \
-        .select("id") \
-        .eq("city_id", player["city_id"]) \
-        .is_("ended_at", "null") \
-        .order("season_num", desc=True) \
-        .limit(1) \
-        .maybe_single() \
-        .execute()
-    season_id = season.data["id"] if season.data else None
-
-    # Transfer ownership
-    db.table("base_ownership").update({
-        "team_id": player.get("team_id"),
-        "captured_by": player["id"],
-        "captured_at": now.isoformat(),
-        "lock_expires_at": (now + timedelta(hours=settings.capture_lock_hours)).isoformat(),
-        "consecutive_days": 0,
-        "is_stronghold": False,
-        "season_id": season_id,
-    }).eq("base_id", s["base_id"]).execute()
-
-    # Award points
-    db.table("players").update({
-        "total_points":      db.rpc("increment", {"row_id": player["id"], "amount": pts, "col": "total_points"}),
-        "season_points":     db.rpc("increment", {"row_id": player["id"], "amount": pts, "col": "season_points"}),
-        "xp":                db.rpc("increment", {"row_id": player["id"], "amount": pts, "col": "xp"}),
-        "all_time_captures": db.rpc("increment", {"row_id": player["id"], "amount": 1, "col": "all_time_captures"}),
-        "last_active_at":    now.isoformat(),
-    }).eq("id", player["id"]).execute()
-
-    if player.get("team_id"):
-        db.table("teams").update({
-            "total_points":  db.rpc("increment", {"row_id": player["team_id"], "amount": pts, "col": "total_points"}),
-            "season_points": db.rpc("increment", {"row_id": player["team_id"], "amount": pts, "col": "season_points"}),
-        }).eq("id", player["team_id"]).execute()
-
-    # Mark session complete
-    db.table("capture_sessions").update({"status": "success"}).eq("id", body.session_id).execute()
-    invalidate_player_cache(player["auth_id"])
-
-    # Log event
-    db.table("capture_events").insert({
-        "base_id":       s["base_id"],
-        "attacker_id":   player["id"],
-        "attacker_team": player.get("team_id"),
-        "defender_team": bd.get("team_id"),
-        "outcome":       "success",
-        "points_awarded": pts,
-        "was_stronghold": was_stronghold,
-        "started_at":    s["started_at"],
-        "season_id":     season_id,
-    }).execute()
-
-    return {
-        "outcome": "success",
-        "points_awarded": pts,
-        "was_stronghold": was_stronghold,
-        "base_id": s["base_id"],
-    }
+    return _do_capture(player, s["base_id"], bd, session_id=body.session_id, db=db)
 
 
 @router.post("/abandon")

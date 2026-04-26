@@ -220,9 +220,16 @@ export interface Friend {
 }
 
 export interface CaptureStartResponse {
-  session_id: string;
-  target_walk_secs: number;
-  message: string;
+  completed: boolean;
+  // instant mode — these are present when completed=true
+  outcome?: string;
+  points_awarded?: number;
+  was_stronghold?: boolean;
+  base_id?: string;
+  // normal mode — these are present when completed=false
+  session_id?: string;
+  target_walk_secs?: number;
+  message?: string;
 }
 
 export interface HeartbeatResponse {

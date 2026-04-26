@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     capture_walk_secs: int = 180          # 3 minutes of walking
     capture_lock_hours: int = 24
     capture_tokens_per_day: int = 5
+    instant_capture: bool = False   # demo mode: skip walking requirement
     capture_window_start: int = 8         # 08:00 local
     capture_window_end: int = 20          # 20:00 local
     team_max_members: int = 5

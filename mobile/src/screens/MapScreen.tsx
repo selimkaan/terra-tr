@@ -55,11 +55,24 @@ export default function MapScreen() {
 
   const handleStartCapture = useCallback(async (base: Base) => {
     if (!userLat || !userLon) return;
-    const startCapture = useGameStore.getState().startCapture;
+    const { startCapture, updateBase } = useGameStore.getState();
     try {
       const res = await captureApi.start(base.id, userLat, userLon);
-      startCapture(res, base.id);
       setSelectedBase(null);
+      if (res.completed) {
+        // Instant capture — no overlay needed, just show result
+        Alert.alert(
+          "Base Captured!",
+          `+${res.points_awarded} pts${res.was_stronghold ? "\nStronghold bonus!" : ""}`,
+          [{ text: "Nice!" }]
+        );
+        // Refresh the captured base so its colour updates on the map
+        basesApi.list(cityId, userLat, userLon)
+          .then((r) => useGameStore.getState().setBases(r.bases))
+          .catch(() => {});
+      } else {
+        startCapture(res as any, base.id);
+      }
     } catch (e: any) {
       Alert.alert("Cannot start capture", e.message);
     }
