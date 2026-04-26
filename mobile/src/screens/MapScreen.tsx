@@ -242,7 +242,7 @@ const styles = StyleSheet.create({
   hudText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
   tutorialBtn: {
     position: "absolute",
-    top: 56,
+    bottom: 32,
     left: 16,
     backgroundColor: "rgba(0,0,0,0.7)",
     borderRadius: 20,
