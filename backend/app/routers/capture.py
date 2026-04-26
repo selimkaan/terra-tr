@@ -22,7 +22,7 @@ from haversine import haversine, Unit
 
 from app.config import settings
 from app.database import get_db
-from app.auth import get_current_player
+from app.auth import get_current_player, invalidate_player_cache
 
 router = APIRouter()
 
@@ -247,6 +247,7 @@ def complete_capture(
 
     # Mark session complete
     db.table("capture_sessions").update({"status": "success"}).eq("id", body.session_id).execute()
+    invalidate_player_cache(player["auth_id"])
 
     # Log event
     db.table("capture_events").insert({

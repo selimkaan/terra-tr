@@ -1,3 +1,4 @@
+import time
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, jwk, JWTError
@@ -15,6 +16,17 @@ _SUPABASE_JWK = {
     "y": "I94I0VxlqFyPfg2r7XEruJFBExoz55N5t11T7Z-jAzw",
 }
 _PUBLIC_KEY = jwk.construct(_SUPABASE_JWK, algorithm="ES256")
+
+# Player cache: auth_id -> (player_dict, expires_at)
+# Avoids a Supabase round-trip on every authenticated request.
+# TTL is short so token/points changes propagate quickly.
+_PLAYER_CACHE: dict[str, tuple[dict, float]] = {}
+_CACHE_TTL = 20  # seconds
+
+
+def invalidate_player_cache(auth_id: str) -> None:
+    """Call this after any endpoint that mutates the player row."""
+    _PLAYER_CACHE.pop(auth_id, None)
 
 
 def decode_supabase_token(token: str) -> str:
@@ -40,8 +52,14 @@ async def get_current_player(
 ) -> dict:
     auth_id = decode_supabase_token(credentials.credentials)
 
+    cached = _PLAYER_CACHE.get(auth_id)
+    if cached and time.monotonic() < cached[1]:
+        return cached[0]
+
     result = db.table("players").select("*").eq("auth_id", auth_id).limit(1).execute()
     if not result.data:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Player not found")
 
-    return result.data[0]
+    player = result.data[0]
+    _PLAYER_CACHE[auth_id] = (player, time.monotonic() + _CACHE_TTL)
+    return player

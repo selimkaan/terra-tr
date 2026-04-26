@@ -6,7 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 
 from app.database import get_db
-from app.auth import get_current_player, security, decode_supabase_token
+from app.auth import get_current_player, security, decode_supabase_token, invalidate_player_cache
 
 router = APIRouter()
 
@@ -106,7 +106,7 @@ def create_account(
         "username": body.username,
         "ftue_completed": True,
     }).eq("id", player["id"]).execute()
-
+    invalidate_player_cache(player["auth_id"])
     return {"username": body.username, "player_id": player["id"]}
 
 
@@ -134,6 +134,7 @@ def activate_premium(
 ):
     """Activate premium for the current player. No payment required for now."""
     db.table("players").update({"is_premium": True}).eq("id", player["id"]).execute()
+    invalidate_player_cache(player["auth_id"])
     return {**player, "is_premium": True}
 
 
