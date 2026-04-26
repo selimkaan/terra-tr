@@ -13,6 +13,7 @@ import { useCaptureLoop } from "../hooks/useCaptureLoop";
 import BasePanelSheet from "../components/BasePanelSheet";
 import CaptureOverlay from "../components/CaptureOverlay";
 import FtueOverlay from "../components/FtueOverlay";
+import TutorialModal from "../components/TutorialModal";
 
 // Mapbox only available in dev builds — lazy require so Expo Go doesn't crash
 let MapboxGL: any = null;
@@ -35,6 +36,7 @@ export default function MapScreen() {
   const ftueStep = useGameStore((s) => s.ftueStep);
 
   const [selectedBase, setSelectedBase] = useState<Base | null>(null);
+  const [tutorialVisible, setTutorialVisible] = useState(false);
   const hasFetchedBases = useRef(false);
 
   useLocation(player?.city_id ?? undefined);
@@ -67,6 +69,12 @@ export default function MapScreen() {
     <View style={styles.hud}>
       <Text style={styles.hudText}>Tokens: {player?.capture_tokens ?? 0}/5</Text>
     </View>
+  );
+
+  const tutorialButton = (
+    <Pressable style={styles.tutorialBtn} onPress={() => setTutorialVisible(true)} hitSlop={8}>
+      <Text style={styles.tutorialBtnText}>?</Text>
+    </Pressable>
   );
 
   const anonBanner = !player?.username && (
@@ -113,6 +121,7 @@ export default function MapScreen() {
           }
         />
         {hudTokens}
+        {tutorialButton}
         {selectedBase && !activeCapture && (
           <BasePanelSheet
             base={selectedBase}
@@ -129,6 +138,7 @@ export default function MapScreen() {
             Map view requires a dev build — use the list above to test captures
           </Text>
         </View>
+        <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
       </View>
     );
   }
@@ -195,6 +205,7 @@ export default function MapScreen() {
       </MapboxGL.MapView>
 
       {hudTokens}
+      {tutorialButton}
 
       {selectedBase && !activeCapture && (
         <BasePanelSheet
@@ -211,6 +222,7 @@ export default function MapScreen() {
         <FtueOverlay bases={bases} userLat={userLat} userLon={userLon} />
       )}
       {anonBanner}
+      <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
     </View>
   );
 }
@@ -228,6 +240,20 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   hudText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
+  tutorialBtn: {
+    position: "absolute",
+    top: 56,
+    left: 16,
+    backgroundColor: "rgba(0,0,0,0.7)",
+    borderRadius: 20,
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#333",
+  },
+  tutorialBtnText: { color: "#AAAAAA", fontSize: 16, fontWeight: "700" },
   fallbackTitle: { color: "#FFF", fontSize: 22, fontWeight: "800", paddingHorizontal: 20, marginBottom: 4 },
   fallbackSub: { color: "#666", fontSize: 13, paddingHorizontal: 20, marginBottom: 16 },
   baseRow: {
