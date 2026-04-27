@@ -1,10 +1,11 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from haversine import haversine, Unit
 
 from app.config import settings
 from app.database import get_db
-from app.auth import get_current_player
+from app.auth import get_current_player, invalidate_player_cache
 
 router = APIRouter()
 
@@ -32,15 +33,23 @@ def create_team(
     if player.get("team_id"):
         raise HTTPException(status_code=400, detail="Leave your current team before creating one")
 
-    # Validate GPS proximity to city (use any base in the city as anchor)
-    base = db.table("bases_with_owner") \
-        .select("lat, lon") \
-        .eq("city_id", body.city_id) \
-        .limit(1) \
-        .maybe_single() \
-        .execute()
-    if not base.data:
-        raise HTTPException(status_code=404, detail="City not found or has no bases")
+    # Validate city exists and has bases
+    city_check = db.table("cities").select("id").eq("id", body.city_id).maybe_single().execute()
+    if not city_check.data:
+        raise HTTPException(status_code=404, detail="City not found")
+
+    # Validate GPS proximity — player must be within 1.5km of at least one base in the city
+    nearby = db.rpc("bases_near_point", {
+        "p_lat": body.lat,
+        "p_lon": body.lon,
+        "p_radius_m": settings.team_join_radius_m,
+        "p_city_id": body.city_id,
+    }).execute()
+    if not nearby.data:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Must be within {settings.team_join_radius_m / 1000:.1f}km of the city to create a team",
+        )
 
     # Team name uniqueness
     existing = db.table("teams").select("id").eq("city_id", body.city_id).eq("name", body.name).maybe_single().execute()
@@ -86,22 +95,17 @@ def request_join(
     if t["member_count"] >= settings.team_max_members:
         raise HTTPException(status_code=400, detail=f"Team is full ({settings.team_max_members} members max)")
 
-    # Validate GPS proximity — player must be within 1.5km of any team-held or city base
-    any_base = db.table("bases_with_owner") \
-        .select("lat, lon") \
-        .eq("city_id", t["city_id"]) \
-        .limit(1) \
-        .maybe_single() \
-        .execute()
-    if not any_base.data:
-        raise HTTPException(status_code=400, detail="No bases found in this city")
-
-    # Check proximity to the nearest base in city (simplified — use haversine vs city centroid base)
-    dist_m = haversine((any_base.data["lat"], any_base.data["lon"]), (body.lat, body.lon), unit=Unit.METERS)
-    if dist_m > settings.team_join_radius_m:
+    # Validate GPS proximity — player must be within 1.5km of at least one base in the city
+    nearby = db.rpc("bases_near_point", {
+        "p_lat": body.lat,
+        "p_lon": body.lon,
+        "p_radius_m": settings.team_join_radius_m,
+        "p_city_id": t["city_id"],
+    }).execute()
+    if not nearby.data:
         raise HTTPException(
             status_code=400,
-            detail=f"Must be within {settings.team_join_radius_m / 1000:.1f}km of the city to join a team"
+            detail=f"Must be within {settings.team_join_radius_m / 1000:.1f}km of the city to join a team",
         )
 
     # Create join request
@@ -147,7 +151,6 @@ def approve_join(
     if not req.data:
         raise HTTPException(status_code=404, detail="Join request not found")
 
-    from datetime import datetime, timezone
     now = datetime.now(timezone.utc).isoformat()
 
     # Add player to team
@@ -167,13 +170,53 @@ def approve_join(
     return {"status": "approved"}
 
 
+@router.get("/{team_id}/join-requests")
+def get_join_requests(
+    team_id: str,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    """Returns pending join requests. Only the captain can see these."""
+    team = db.table("teams").select("captain_id").eq("id", team_id).maybe_single().execute()
+    if not team.data or team.data["captain_id"] != player["id"]:
+        raise HTTPException(status_code=403, detail="Only the captain can view join requests")
+
+    requests = (
+        db.table("team_join_requests")
+        .select("id, player_id, created_at")
+        .eq("team_id", team_id)
+        .eq("status", "pending")
+        .order("created_at")
+        .execute()
+    )
+
+    # Attach usernames
+    result = []
+    for r in requests.data:
+        p = db.table("players").select("username").eq("id", r["player_id"]).maybe_single().execute()
+        result.append({
+            **r,
+            "username": p.data.get("username") if p.data else None,
+        })
+
+    return {"requests": result}
+
+
 @router.get("/{team_id}")
 def get_team(team_id: str, db=Depends(get_db)):
     team = db.table("teams").select("*").eq("id", team_id).maybe_single().execute()
     if not team.data:
         raise HTTPException(status_code=404, detail="Team not found")
     members = db.table("players").select("id, username, season_points, total_points, xp, all_time_captures").eq("team_id", team_id).execute()
-    return {**team.data, "members": members.data}
+    # Fetch all bases_held counts in a single query, then merge (avoids N+1)
+    member_ids = [m["id"] for m in (members.data or [])]
+    bases_rows = db.table("base_ownership").select("captured_by").in_("captured_by", member_ids).execute() if member_ids else type("R", (), {"data": []})()
+    bases_counts: dict = {}
+    for row in (bases_rows.data or []):
+        pid = row["captured_by"]
+        bases_counts[pid] = bases_counts.get(pid, 0) + 1
+    enriched = [{**m, "bases_held": bases_counts.get(m["id"], 0)} for m in (members.data or [])]
+    return {**team.data, "members": enriched}
 
 
 @router.delete("/{team_id}/leave")
@@ -191,6 +234,7 @@ def leave_team(
 
     db.table("players").update({"team_id": None}).eq("id", player["id"]).execute()
     db.table("teams").update({"member_count": new_count}).eq("id", team_id).execute()
+    invalidate_player_cache(player["auth_id"])
 
     # If captain leaves and others remain, assign new captain
     if t["captain_id"] == player["id"] and new_count > 0:

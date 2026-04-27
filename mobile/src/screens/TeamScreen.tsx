@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, Pressable, FlatList, TextInput,
   Alert, ActivityIndicator, ScrollView
 } from "react-native";
-import { teamsApi, TeamDetail } from "../services/api";
+import { teamsApi, TeamDetail, JoinRequest } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
 
 export default function TeamScreen() {
@@ -12,6 +12,7 @@ export default function TeamScreen() {
   const setTeam = useGameStore((s) => s.setTeam);
 
   const [teamDetail, setTeamDetail] = useState<TeamDetail | null>(null);
+  const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [newTeamName, setNewTeamName] = useState("");
@@ -21,12 +22,17 @@ export default function TeamScreen() {
     if (!player?.team_id) return;
     setLoading(true);
     teamsApi.get(player.team_id)
-      .then((t) => {
-        setTeamDetail(t);
-        setTeam(t);
-      })
+      .then((t) => { setTeamDetail(t); setTeam(t); })
       .finally(() => setLoading(false));
   }, [player?.team_id]);
+
+  // Captains fetch pending join requests
+  useEffect(() => {
+    if (!player?.team_id || !teamDetail || teamDetail.captain_id !== player.id) return;
+    teamsApi.getJoinRequests(player.team_id)
+      .then((r) => setJoinRequests(r.requests))
+      .catch(() => {});
+  }, [player?.team_id, teamDetail]);
 
   const handleCreateTeam = async () => {
     if (!newTeamName.trim()) {
@@ -44,6 +50,18 @@ export default function TeamScreen() {
       setShowCreate(false);
     } catch (e: any) {
       Alert.alert("Failed to create team", e.message);
+    }
+  };
+
+  const handleApprove = async (requestId: string) => {
+    if (!player?.team_id) return;
+    try {
+      await teamsApi.approveJoin(player.team_id, requestId);
+      setJoinRequests((prev) => prev.filter((r) => r.id !== requestId));
+      // Refresh team to update member count + list
+      teamsApi.get(player.team_id).then((t) => { setTeamDetail(t); setTeam(t); }).catch(() => {});
+    } catch (e: any) {
+      Alert.alert("Error", e.message);
     }
   };
 
@@ -140,13 +158,33 @@ export default function TeamScreen() {
       <Text style={styles.sectionTitle}>Members</Text>
       {t.members.map((m) => (
         <View key={m.id} style={styles.memberRow}>
-          <Text style={styles.memberName}>
-            {m.username ?? "Anonymous"}
-            {m.id === t.captain_id ? " 👑" : ""}
-          </Text>
+          <View>
+            <Text style={styles.memberName}>
+              {m.username ?? "Anonymous"}
+              {m.id === t.captain_id ? " 👑" : ""}
+            </Text>
+            <Text style={styles.memberBases}>{(m as any).bases_held ?? 0} bases</Text>
+          </View>
           <Text style={styles.memberPts}>{m.season_points.toLocaleString()} pts</Text>
         </View>
       ))}
+
+      {/* Pending join requests — captain only */}
+      {teamDetail.captain_id === player?.id && joinRequests.length > 0 && (
+        <>
+          <Text style={[styles.sectionTitle, { marginTop: 24 }]}>
+            Join Requests ({joinRequests.length})
+          </Text>
+          {joinRequests.map((r) => (
+            <View key={r.id} style={styles.requestRow}>
+              <Text style={styles.memberName}>{r.username ?? "Anonymous"}</Text>
+              <Pressable style={styles.approveBtn} onPress={() => handleApprove(r.id)}>
+                <Text style={styles.approveBtnText}>Approve</Text>
+              </Pressable>
+            </View>
+          ))}
+        </>
+      )}
 
       <Pressable style={[styles.btn, styles.btnDanger, { marginTop: 32 }]} onPress={handleLeave}>
         <Text style={styles.btnText}>Leave Team</Text>
@@ -174,6 +212,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#1A1A1A",
   },
   memberName: { color: "#FFF", fontSize: 15 },
+  memberBases: { color: "#666", fontSize: 12, marginTop: 2 },
   memberPts: { color: "#888", fontSize: 14 },
   btn: { backgroundColor: "#4CAF50", borderRadius: 12, paddingVertical: 14, alignItems: "center" },
   btnDanger: { backgroundColor: "#C62828" },
@@ -188,4 +227,13 @@ const styles = StyleSheet.create({
   colorDot: { width: 32, height: 32, borderRadius: 16 },
   colorDotSelected: { borderWidth: 3, borderColor: "#FFF" },
   cancelText: { color: "#888", textAlign: "center", paddingVertical: 8 },
+  requestRow: {
+    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
+    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#1A1A1A",
+  },
+  approveBtn: {
+    backgroundColor: "#1E3A1E", borderRadius: 8,
+    paddingHorizontal: 16, paddingVertical: 7,
+  },
+  approveBtnText: { color: "#4CAF50", fontSize: 14, fontWeight: "700" },
 });

@@ -3,7 +3,8 @@ Player bootstrap — handles anonymous play (FTUE) and account creation.
 """
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel
+import re
+from pydantic import BaseModel, validator
 
 from app.database import get_db
 from app.auth import get_current_player, security, decode_supabase_token, invalidate_player_cache
@@ -17,6 +18,16 @@ class BootstrapRequest(BaseModel):
 
 class CreateAccountRequest(BaseModel):
     username: str
+
+
+class SetColorRequest(BaseModel):
+    color: str  # hex e.g. "#E53935"
+
+    @validator("color")
+    def validate_hex(cls, v):
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
+            raise ValueError("color must be a 6-digit hex code like #E53935")
+        return v
 
 
 class RegisterRequest(BaseModel):
@@ -138,13 +149,29 @@ def activate_premium(
     return {**player, "is_premium": True}
 
 
-@router.post("/me/push-token")
-def register_push_token(
-    token: str,
+@router.post("/me/color")
+def set_color(
+    body: SetColorRequest,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
 ):
-    db.table("players").update({"push_token": token}).eq("id", player["id"]).execute()
+    db.table("players").update({"color": body.color}).eq("id", player["id"]).execute()
+    invalidate_player_cache(player["auth_id"])
+    return {**player, "color": body.color}
+
+
+class PushTokenRequest(BaseModel):
+    token: str
+
+
+@router.post("/me/push-token")
+def register_push_token(
+    body: PushTokenRequest,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    db.table("players").update({"push_token": body.token}).eq("id", player["id"]).execute()
+    invalidate_player_cache(player["auth_id"])
     return {"status": "registered"}
 
 

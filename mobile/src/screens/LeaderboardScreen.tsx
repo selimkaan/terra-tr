@@ -81,11 +81,12 @@ export default function LeaderboardScreen() {
               <Text style={styles.rank}>#{index + 1}</Text>
               <View style={styles.info}>
                 <Text style={styles.name}>{item.username}</Text>
-                {item.team_name && (
-                  <Text style={[styles.meta, { color: item.team_color ?? "#888" }]}>
-                    {item.team_name}
-                  </Text>
-                )}
+                <Text style={styles.meta}>
+                  {item.bases_held ?? 0} bases
+                  {item.team_name ? (
+                    <Text style={{ color: item.team_color ?? "#888" }}> · {item.team_name}</Text>
+                  ) : null}
+                </Text>
               </View>
               <Text style={styles.pts}>{item.season_points.toLocaleString()}</Text>
             </View>

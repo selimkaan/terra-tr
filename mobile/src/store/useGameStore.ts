@@ -1,17 +1,9 @@
 /**
  * Central game state store using Zustand.
- * Holds: player, bases, active capture session, squad presence.
+ * Holds: player, bases, location, squad presence, FTUE step.
  */
 import { create } from "zustand";
-import { Base, Player, Team, CaptureStartResponse } from "../services/api";
-
-interface CaptureSession {
-  sessionId: string;
-  baseId: string;
-  cumulativeWalkSecs: number;
-  targetWalkSecs: number;
-  status: "active" | "success" | "abandoned" | "out_of_range";
-}
+import { Base, Player, Team } from "../services/api";
 
 interface SquadMember {
   playerId: string;
@@ -31,15 +23,14 @@ interface GameState {
   userLat: number | null;
   userLon: number | null;
 
-  // Capture
-  activeCapture: CaptureSession | null;
-  isMoving: boolean;
-
   // Squad (real-time presence — never stored)
   squadPresence: Record<string, SquadMember>;
 
   // FTUE
-  ftueStep: number;  // 0=not started, 1=tooltip, 2=walk-to-base, 3=capture, 4=done
+  // TODO: ftueStep is not persisted to AsyncStorage — a mid-FTUE app restart resets to step 0.
+  // This is acceptable for now because player.ftue_completed (from the server) guards re-entry
+  // once the player finishes step 4. Only players who quit between steps 1-3 are affected.
+  ftueStep: number;
 
   // Actions
   setPlayer: (p: Player | null) => void;
@@ -47,10 +38,6 @@ interface GameState {
   setBases: (b: Base[]) => void;
   updateBase: (b: Base) => void;
   setUserLocation: (lat: number, lon: number) => void;
-  startCapture: (session: CaptureStartResponse, baseId: string) => void;
-  updateCaptureProgress: (cumulativeSecs: number, status: CaptureSession["status"]) => void;
-  endCapture: () => void;
-  setIsMoving: (v: boolean) => void;
   updateSquadMember: (member: SquadMember) => void;
   removeSquadMember: (playerId: string) => void;
   setFtueStep: (step: number) => void;
@@ -62,8 +49,6 @@ export const useGameStore = create<GameState>((set) => ({
   bases: [],
   userLat: null,
   userLon: null,
-  activeCapture: null,
-  isMoving: false,
   squadPresence: {},
   ftueStep: 0,
 
@@ -73,27 +58,6 @@ export const useGameStore = create<GameState>((set) => ({
   updateBase: (updated) =>
     set((s) => ({ bases: s.bases.map((b) => (b.id === updated.id ? updated : b)) })),
   setUserLocation: (lat, lon) => set({ userLat: lat, userLon: lon }),
-
-  startCapture: (session, baseId) =>
-    set({
-      activeCapture: {
-        sessionId: session.session_id,
-        baseId,
-        cumulativeWalkSecs: 0,
-        targetWalkSecs: session.target_walk_secs,
-        status: "active",
-      },
-    }),
-
-  updateCaptureProgress: (cumulativeSecs, status) =>
-    set((s) => ({
-      activeCapture: s.activeCapture
-        ? { ...s.activeCapture, cumulativeWalkSecs: cumulativeSecs, status }
-        : null,
-    })),
-
-  endCapture: () => set({ activeCapture: null, isMoving: false }),
-  setIsMoving: (v) => set({ isMoving: v }),
 
   updateSquadMember: (member) =>
     set((s) => ({

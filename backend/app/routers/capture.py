@@ -1,119 +1,119 @@
 """
-Capture loop — server-authoritative heartbeat model.
+Capture — new points model.
 
-Flow:
-1. POST /capture/start   — player declares intent to capture a base
-2. POST /capture/heartbeat — every 5s while walking within 30m radius
-3. POST /capture/complete  — player has accumulated 180s of walking
-4. POST /capture/abandon   — player gives up or leaves radius
+POST /capture/start  — player taps Capture on an unfortified, non-teammate base.
+POST /capture/fortify — player fortifies their own base (or a teammate's).
 
-Server validates:
-- Capture window (08:00–20:00 local)
-- Player has capture tokens
-- No active capture lock on base (24hr)
-- Player within 30m (haversine on server)
-- Heartbeat interval plausibility (anti-spoof)
+Capture rules:
+- Only allowed between 08:00–20:00 local time (player's city timezone).
+- Within 30m of the base.
+- Player must have >= 1 capture token (premium = unlimited).
+- Cannot capture your own base or a teammate's base.
+- Cannot capture a fortified base.
+- First capturer of the day earns capture_bonus_pts (50 + 10 per unclaimed day).
+- Subsequent capturers same day get 0 bonus, just ownership transfer.
+
+Fortify rules:
+- Within 30m of the base.
+- Must be owner or teammate of the owner.
+- Sets fortified_until = today, blocking all captures until midnight.
+- Freezes capture_bonus_pts (won't rise tonight).
+- Fortifying a TEAMMATE's base (not your own captured_by) awards +20 pts.
 """
 
-from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from haversine import haversine, Unit
+
+import httpx
 
 from app.config import settings
 from app.database import get_db
 from app.auth import get_current_player, invalidate_player_cache
 
+# Speed above which we consider GPS spoofing (km/h → m/s)
+MAX_SPEED_MS = 15_000 / 3600  # 15 km/h = 4.17 m/s
+
 router = APIRouter()
 
-CAPTURE_PTS_BASE = 50        # base capture award
-CAPTURE_PTS_STRONGHOLD = 20  # bonus for capturing a stronghold
+FORTIFY_OWN_PTS      = 5
+FORTIFY_TEAMMATE_PTS = 20
 
 
-def _do_capture(player: dict, base_id: str, base_data: dict, session_id, db) -> dict:
-    """Transfer ownership, award points, log event. Returns the capture result dict."""
-    now = datetime.now(timezone.utc)
-    pts = CAPTURE_PTS_BASE
-    was_stronghold = base_data.get("is_stronghold", False)
-    if was_stronghold:
-        pts += CAPTURE_PTS_STRONGHOLD
-
-    season = db.table("seasons") \
-        .select("id") \
-        .eq("city_id", player["city_id"]) \
-        .is_("ended_at", "null") \
-        .order("season_num", desc=True) \
-        .limit(1) \
-        .maybe_single() \
+def _check_capture_window(city_id: str, db) -> None:
+    """Raise 400 if current local time is outside 08:00–20:00."""
+    city = (
+        db.table("cities")
+        .select("timezone")
+        .eq("id", city_id)
+        .maybe_single()
         .execute()
-    season_id = season.data["id"] if season.data else None
+    )
+    tz_name = city.data["timezone"] if city.data else "UTC"
+    try:
+        tz = ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        tz = timezone.utc
 
-    db.table("base_ownership").update({
-        "team_id":        player.get("team_id"),
-        "captured_by":    player["id"],
-        "captured_at":    now.isoformat(),
-        "lock_expires_at": (now + timedelta(hours=settings.capture_lock_hours)).isoformat(),
-        "consecutive_days": 0,
-        "is_stronghold":  False,
-        "season_id":      season_id,
-    }).eq("base_id", base_id).execute()
+    local_hour = datetime.now(tz).hour
+    if not (settings.capture_window_start <= local_hour < settings.capture_window_end):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Captures only allowed between {settings.capture_window_start:02d}:00 and {settings.capture_window_end:02d}:00 local time",
+        )
 
-    db.table("players").update({
-        "total_points":      player["total_points"] + pts,
-        "season_points":     player["season_points"] + pts,
-        "xp":                player["xp"] + pts,
-        "all_time_captures": player["all_time_captures"] + 1,
-        "last_active_at":    now.isoformat(),
-    }).eq("id", player["id"]).execute()
 
-    if player.get("team_id"):
-        team = db.table("teams").select("total_points, season_points").eq("id", player["team_id"]).limit(1).execute()
+def _get_season_id(player: dict, db):
+    season = (
+        db.table("seasons")
+        .select("id")
+        .eq("city_id", player["city_id"])
+        .is_("ended_at", "null")
+        .order("season_num", desc=True)
+        .limit(1)
+        .maybe_single()
+        .execute()
+    )
+    return season.data["id"] if season.data else None
+
+
+def _award_pts(player: dict, pts: int, db, extra_player_fields: dict = None) -> None:
+    """Add pts to player (and team if applicable).
+    extra_player_fields: additional columns to write in the same player UPDATE (e.g. all_time_captures).
+    """
+    player_update = {
+        "total_points":  player["total_points"] + pts,
+        "season_points": player["season_points"] + pts,
+        "xp":            player["xp"] + pts,
+    }
+    if extra_player_fields:
+        player_update.update(extra_player_fields)
+
+    db.table("players").update(player_update).eq("id", player["id"]).execute()
+
+    if pts > 0 and player.get("team_id"):
+        team = (
+            db.table("teams")
+            .select("total_points, season_points")
+            .eq("id", player["team_id"])
+            .limit(1)
+            .execute()
+        )
         if team.data:
             db.table("teams").update({
                 "total_points":  team.data[0]["total_points"] + pts,
                 "season_points": team.data[0]["season_points"] + pts,
             }).eq("id", player["team_id"]).execute()
 
-    if session_id:
-        db.table("capture_sessions").update({"status": "success"}).eq("id", session_id).execute()
 
-    db.table("capture_events").insert({
-        "base_id":        base_id,
-        "attacker_id":    player["id"],
-        "attacker_team":  player.get("team_id"),
-        "defender_team":  base_data.get("team_id"),
-        "outcome":        "success",
-        "points_awarded": pts,
-        "was_stronghold": was_stronghold,
-        "started_at":     now.isoformat(),
-        "season_id":      season_id,
-    }).execute()
-
-    invalidate_player_cache(player["auth_id"])
-
-    return {
-        "outcome":        "success",
-        "points_awarded": pts,
-        "was_stronghold": was_stronghold,
-        "base_id":        base_id,
-    }
-
+# ─────────────────────────────────────────────────────────────────────────────
+# POST /capture/start
+# ─────────────────────────────────────────────────────────────────────────────
 
 class StartCaptureRequest(BaseModel):
     base_id: str
-    lat: float
-    lon: float
-
-
-class HeartbeatRequest(BaseModel):
-    session_id: str
-    lat: float
-    lon: float
-    is_moving: bool         # accelerometer confirms motion
-
-
-class CompleteRequest(BaseModel):
-    session_id: str
     lat: float
     lon: float
 
@@ -124,212 +124,247 @@ def start_capture(
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
 ):
-    # 1. Check capture tokens (premium players have unlimited)
+    now = datetime.now(timezone.utc)
+    # All date comparisons use UTC. captured_at and fortified_until are also stored in UTC.
+    # This means a player crossing UTC midnight may briefly see stale protection state
+    # until the next bases refresh — acceptable trade-off vs. per-request timezone lookup.
+    today = now.date().isoformat()
+
+    # 1. Capture window check (08:00–20:00 local time)
+    _check_capture_window(player["city_id"], db)
+
+    # 2. Token check
     if not player.get("is_premium") and player["capture_tokens"] <= 0:
         raise HTTPException(status_code=400, detail="No capture tokens remaining today")
 
-    # 2. Load base and ownership
-    base = db.table("bases_with_owner").select("*").eq("id", body.base_id).maybe_single().execute()
+    # 3. Load base
+    base = (
+        db.table("bases_with_owner")
+        .select("*")
+        .eq("id", body.base_id)
+        .maybe_single()
+        .execute()
+    )
     if not base.data:
         raise HTTPException(status_code=404, detail="Base not found")
+    b = base.data
 
-    base_data = base.data
+    # 4. Cannot capture your own base
+    if b.get("captured_by") == player["id"]:
+        raise HTTPException(status_code=400, detail="You already own this base")
 
-    # 3. Check 24hr lock — cannot capture a base your own team just captured
-    if base_data.get("lock_expires_at"):
-        lock_expires = datetime.fromisoformat(base_data["lock_expires_at"])
-        if datetime.now(timezone.utc) < lock_expires:
-            if base_data.get("team_id") == player.get("team_id"):
-                raise HTTPException(status_code=400, detail="Base is locked for 24 hours after capture")
+    # 5. Cannot capture a teammate's base
+    if player.get("team_id") and b.get("team_id") == player["team_id"]:
+        raise HTTPException(status_code=400, detail="Cannot capture your teammate's base")
 
-    # 4. Validate player proximity (30m radius)
-    base_coords = (base_data["lat"], base_data["lon"])
-    player_coords = (body.lat, body.lon)
-    dist_m = haversine(base_coords, player_coords, unit=Unit.METERS)
+    # 6. Cannot capture a base on the same day it was captured (auto-protected until midnight)
+    if b.get("captured_at"):
+        captured_date = b["captured_at"][:10]  # "YYYY-MM-DD"
+        if captured_date == today:
+            raise HTTPException(
+                status_code=400,
+                detail="This base was captured today — it's protected until midnight",
+            )
+
+    # 7. Cannot capture a fortified base
+    if b.get("fortified_until") == today:
+        raise HTTPException(
+            status_code=400,
+            detail="This base is fortified — come back tomorrow",
+        )
+
+    # 8. Proximity check
+    dist_m = haversine(
+        (b["lat"], b["lon"]),
+        (body.lat, body.lon),
+        unit=Unit.METERS,
+    )
     if dist_m > settings.capture_radius_m:
-        raise HTTPException(status_code=400, detail=f"Too far from base ({dist_m:.0f}m, max {settings.capture_radius_m}m)")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too far from base ({dist_m:.0f}m, max {settings.capture_radius_m}m)",
+        )
 
-    # 5. Check no active session for this base
-    existing = db.table("capture_sessions") \
-        .select("id") \
-        .eq("base_id", body.base_id) \
-        .eq("status", "active") \
-        .maybe_single() \
-        .execute()
-    if existing.data:
-        raise HTTPException(status_code=409, detail="Another player is already capturing this base")
+    # 9. GPS speed gate — flag if player moved faster than 15 km/h since last capture
+    last_lat = player.get("last_lat")
+    last_lon = player.get("last_lon")
+    last_loc_at = player.get("last_location_at")
+    if last_lat is not None and last_lon is not None and last_loc_at:
+        try:
+            prev_time = datetime.fromisoformat(last_loc_at.replace("Z", "+00:00"))
+            elapsed_s = max((now - prev_time).total_seconds(), 1)
+            dist_from_last = haversine(
+                (last_lat, last_lon), (body.lat, body.lon), unit=Unit.METERS
+            )
+            speed_ms = dist_from_last / elapsed_s
+            if speed_ms > MAX_SPEED_MS:
+                db.table("spoofing_flags").insert({
+                    "player_id": player["id"],
+                    "reason":    f"speed_gate: {speed_ms * 3.6:.1f} km/h between captures",
+                    "severity":  "medium",
+                }).execute()
+                raise HTTPException(
+                    status_code=400,
+                    detail="GPS inconsistency detected — location changed too quickly",
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            pass  # malformed timestamp — don't block legitimate captures
 
-    # 6. Consume one token (premium players are exempt)
+    # 10. Determine bonus (first capturer of the day)
+    bonus_already_claimed = b.get("bonus_claimed_date") == today
+    bonus_pts = 0 if bonus_already_claimed else (b.get("capture_bonus_pts") or 50)
+
+    # 10. Deduct token
     if not player.get("is_premium"):
         db.table("players").update({
             "capture_tokens": player["capture_tokens"] - 1,
         }).eq("id", player["id"]).execute()
         player = {**player, "capture_tokens": player["capture_tokens"] - 1}
 
-    # 7. Instant capture mode — skip session, complete immediately
-    if settings.instant_capture:
-        result = _do_capture(player, body.base_id, base_data, session_id=None, db=db)
-        return {"completed": True, **result}
+    # 11. Transfer ownership
+    season_id = _get_season_id(player, db)
+    ownership_update = {
+        "team_id":           player.get("team_id"),
+        "captured_by":       player["id"],
+        "captured_at":       now.isoformat(),
+        "lock_expires_at":   None,
+        "consecutive_days":  0,
+        "is_stronghold":     False,
+        "season_id":         season_id,
+        "fortified_until":   None,
+    }
+    if not bonus_already_claimed:
+        ownership_update["bonus_claimed_date"] = today
 
-    # 8. Normal mode — create session and wait for walking heartbeats
-    session = db.table("capture_sessions").insert({
-        "base_id": body.base_id,
-        "attacker_id": player["id"],
-        "attacker_team": player.get("team_id"),
-        "status": "active",
-        "cumulative_walk_secs": 0,
-        "last_heartbeat_at": datetime.now(timezone.utc).isoformat(),
-        "last_lat": body.lat,
-        "last_lon": body.lon,
+    db.table("base_ownership").update(ownership_update).eq("base_id", body.base_id).execute()
+
+    # 12. Award points (also updates last location for speed gate)
+    _award_pts(player, bonus_pts, db, extra_player_fields={
+        "all_time_captures":  player["all_time_captures"] + 1,
+        "last_active_at":     now.isoformat(),
+        "last_lat":           body.lat,
+        "last_lon":           body.lon,
+        "last_location_at":   now.isoformat(),
+    })
+
+    # 13. Log event
+    db.table("capture_events").insert({
+        "base_id":        body.base_id,
+        "attacker_id":    player["id"],
+        "attacker_team":  player.get("team_id"),
+        "defender_team":  b.get("team_id"),
+        "outcome":        "success",
+        "points_awarded": bonus_pts,
+        "was_stronghold": b.get("is_stronghold", False),
+        "started_at":     now.isoformat(),
+        "season_id":      season_id,
     }).execute()
 
+    invalidate_player_cache(player["auth_id"])
+
+    # 14. Fire base-captured push notification (best-effort, non-blocking)
+    if b.get("captured_by") or b.get("team_id"):
+        try:
+            httpx.post(
+                f"{settings.supabase_url}/functions/v1/base-captured",
+                json={
+                    "base_name":        b.get("name", "A base"),
+                    "attacker_username": player.get("username"),
+                    "prev_owner_id":    str(b["captured_by"]) if b.get("captured_by") else None,
+                    "prev_team_id":     str(b["team_id"]) if b.get("team_id") else None,
+                },
+                headers={"Authorization": f"Bearer {settings.supabase_service_key}"},
+                timeout=3.0,
+            )
+        except Exception:
+            pass  # push is best-effort — never block the capture response
+
     return {
-        "completed": False,
-        "session_id": session.data[0]["id"],
-        "target_walk_secs": settings.capture_walk_secs,
-        "message": f"Capture started. Walk within {settings.capture_radius_m}m for {settings.capture_walk_secs // 60} minutes.",
+        "outcome":              "success",
+        "points_awarded":       bonus_pts,
+        "bonus_already_claimed": bonus_already_claimed,
+        "base_id":              body.base_id,
     }
 
 
-@router.post("/heartbeat")
-def heartbeat(
-    body: HeartbeatRequest,
+# ─────────────────────────────────────────────────────────────────────────────
+# POST /capture/fortify
+# ─────────────────────────────────────────────────────────────────────────────
+
+class FortifyRequest(BaseModel):
+    base_id: str
+    lat: float
+    lon: float
+
+
+@router.post("/fortify")
+def fortify_base(
+    body: FortifyRequest,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
 ):
-    # Load session
-    session = db.table("capture_sessions") \
-        .select("*") \
-        .eq("id", body.session_id) \
-        .eq("attacker_id", player["id"]) \
-        .eq("status", "active") \
-        .maybe_single() \
+    # All date comparisons use UTC (same as start_capture and stored timestamps).
+    today = datetime.now(timezone.utc).date().isoformat()
+
+    # 1. Load base
+    base = (
+        db.table("bases_with_owner")
+        .select("*")
+        .eq("id", body.base_id)
+        .maybe_single()
         .execute()
-
-    if not session.data:
-        raise HTTPException(status_code=404, detail="No active capture session found")
-
-    s = session.data
-
-    # Load base coords
-    base = db.table("bases").select("id, location").eq("id", s["base_id"]).maybe_single().execute()
+    )
     if not base.data:
         raise HTTPException(status_code=404, detail="Base not found")
+    b = base.data
 
-    # Validate proximity
-    base_loc = base.data  # lat/lon come from the RPC; we need them from bases_with_owner
-    base_full = db.table("bases_with_owner").select("lat, lon").eq("id", s["base_id"]).maybe_single().execute()
-    dist_m = haversine((base_full.data["lat"], base_full.data["lon"]), (body.lat, body.lon), unit=Unit.METERS)
+    # 2. Must be owner or teammate
+    is_owner = b.get("captured_by") == player["id"]
+    is_teammate_owner = (
+        player.get("team_id") is not None
+        and b.get("team_id") == player["team_id"]
+    )
+    if not is_owner and not is_teammate_owner:
+        raise HTTPException(status_code=403, detail="You can only fortify your own base or a teammate's base")
 
+    # 3. Cannot fortify a neutral base
+    if not b.get("captured_by") and not b.get("team_id"):
+        raise HTTPException(status_code=400, detail="Neutral bases cannot be fortified")
+
+    # 4. Already fortified today
+    if b.get("fortified_until") == today:
+        raise HTTPException(status_code=400, detail="Base is already fortified today")
+
+    # 5. Proximity check
+    dist_m = haversine(
+        (b["lat"], b["lon"]),
+        (body.lat, body.lon),
+        unit=Unit.METERS,
+    )
     if dist_m > settings.capture_radius_m:
-        # Left the radius — pause timer (don't cancel, allow return)
-        return {"status": "out_of_range", "cumulative_walk_secs": s["cumulative_walk_secs"]}
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too far from base ({dist_m:.0f}m, max {settings.capture_radius_m}m)",
+        )
 
-    # Calculate elapsed since last heartbeat (anti-spoof: cap at 10s per call)
-    last_hb = datetime.fromisoformat(s["last_heartbeat_at"])
-    elapsed = (datetime.now(timezone.utc) - last_hb).total_seconds()
-    elapsed = min(elapsed, settings.heartbeat_max_gap_secs)  # cap prevents time-warping exploits
+    # 6. Fortify — freeze bonus by NOT updating capture_bonus_pts
+    db.table("base_ownership").update({
+        "fortified_until": today,
+    }).eq("base_id", body.base_id).execute()
 
-    # Only accumulate walking time if accelerometer confirms motion
-    new_cumulative = s["cumulative_walk_secs"]
-    if body.is_moving:
-        new_cumulative += int(elapsed)
-
-    db.table("capture_sessions").update({
-        "cumulative_walk_secs": new_cumulative,
-        "last_heartbeat_at": datetime.now(timezone.utc).isoformat(),
-        "last_lat": body.lat,
-        "last_lon": body.lon,
-    }).eq("id", body.session_id).execute()
+    # 7. Award points: +20 for teammate's base, +5 for own base
+    pts = FORTIFY_TEAMMATE_PTS if (is_teammate_owner and not is_owner) else FORTIFY_OWN_PTS
+    _award_pts(player, pts, db)
+    db.table("players").update({
+        "last_active_at": datetime.now(timezone.utc).isoformat(),
+    }).eq("id", player["id"]).execute()
+    invalidate_player_cache(player["auth_id"])
 
     return {
-        "status": "active",
-        "cumulative_walk_secs": new_cumulative,
-        "target_walk_secs": settings.capture_walk_secs,
-        "ready_to_complete": new_cumulative >= settings.capture_walk_secs,
+        "outcome":        "fortified",
+        "base_id":        body.base_id,
+        "fortified_until": today,
+        "points_awarded": pts,
     }
-
-
-@router.post("/complete")
-def complete_capture(
-    body: CompleteRequest,
-    player: dict = Depends(get_current_player),
-    db=Depends(get_db),
-):
-    session = db.table("capture_sessions") \
-        .select("*") \
-        .eq("id", body.session_id) \
-        .eq("attacker_id", player["id"]) \
-        .eq("status", "active") \
-        .maybe_single() \
-        .execute()
-
-    if not session.data:
-        raise HTTPException(status_code=404, detail="No active capture session")
-
-    s = session.data
-    if s["cumulative_walk_secs"] < settings.capture_walk_secs:
-        raise HTTPException(status_code=400, detail=f"Need {settings.capture_walk_secs}s of walking, have {s['cumulative_walk_secs']}s")
-
-    # Final proximity check
-    base_full = db.table("bases_with_owner").select("lat, lon, team_id, is_stronghold").eq("id", s["base_id"]).maybe_single().execute()
-    bd = base_full.data
-    dist_m = haversine((bd["lat"], bd["lon"]), (body.lat, body.lon), unit=Unit.METERS)
-    if dist_m > settings.capture_radius_m:
-        raise HTTPException(status_code=400, detail="Must be within capture radius to complete")
-
-    return _do_capture(player, s["base_id"], bd, session_id=body.session_id, db=db)
-
-
-@router.post("/abandon")
-def abandon_capture(
-    session_id: str,
-    player: dict = Depends(get_current_player),
-    db=Depends(get_db),
-):
-    session = db.table("capture_sessions") \
-        .select("*") \
-        .eq("id", session_id) \
-        .eq("attacker_id", player["id"]) \
-        .eq("status", "active") \
-        .maybe_single() \
-        .execute()
-
-    if not session.data:
-        raise HTTPException(status_code=404, detail="No active session")
-
-    s = session.data
-
-    # Partial points: 1pt per 10 seconds walked (encourages bold play)
-    partial_pts = max(0, (s["cumulative_walk_secs"] // 10))
-
-    if partial_pts > 0:
-        db.table("players").update({
-            "total_points":  player["total_points"] + partial_pts,
-            "season_points": player["season_points"] + partial_pts,
-            "xp":            player["xp"] + partial_pts,
-        }).eq("id", player["id"]).execute()
-        if player.get("team_id"):
-            team = db.table("teams").select("total_points, season_points").eq("id", player["team_id"]).maybe_single().execute()
-            db.table("teams").update({
-                "total_points":  team.data["total_points"] + partial_pts,
-                "season_points": team.data["season_points"] + partial_pts,
-            }).eq("id", player["team_id"]).execute()
-
-    db.table("capture_sessions").update({"status": "abandoned"}).eq("id", session_id).execute()
-
-    season = db.table("seasons").select("id").eq("city_id", player["city_id"]).is_("ended_at", "null").maybe_single().execute()
-
-    db.table("capture_events").insert({
-        "base_id":       s["base_id"],
-        "attacker_id":   player["id"],
-        "attacker_team": player.get("team_id"),
-        "defender_team": None,
-        "outcome":       "abandoned",
-        "points_awarded": partial_pts,
-        "was_stronghold": False,
-        "started_at":    s["started_at"],
-        "season_id":     season.data["id"] if season.data else None,
-    }).execute()
-
-    return {"outcome": "abandoned", "partial_points": partial_pts}

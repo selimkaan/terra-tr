@@ -28,52 +28,47 @@ const SECTIONS: Section[] = [
   {
     icon: "📍",
     title: "Bases",
-    body: "The map is filled with real-world bases — parks and pedestrian areas in your city. Every base starts neutral. Your goal is to capture and hold as many as possible.",
+    body: "The map is filled with real-world bases — parks and pedestrian areas in your city. Every base starts neutral. Bases stay owned until someone captures them. Nothing resets until the end of the month.",
   },
   {
-    icon: "🏃",
+    icon: "⚡",
     title: "Capturing a Base",
-    body: "Get within 30 m of a base, then tap Capture. You need to keep walking for 3 minutes inside the radius — the timer pauses if you stop moving. Complete the walk and the base is yours.",
+    body: "Get within 30 m of a base and tap Capture. Ownership transfers instantly. You cannot capture your own base or a teammate's base. Captures are only allowed between 08:00 and 20:00 local time.",
   },
   {
     icon: "🪙",
     title: "Capture Tokens",
-    body: "You get 5 capture tokens per day. Each capture attempt costs 1 token. Tokens reset every day, so use them wisely.",
+    body: "You have 5 capture tokens per day — each capture costs 1. Tokens reset every morning. Use them on the highest-value targets first.",
+  },
+  {
+    icon: "📈",
+    title: "Capture Bonus — the Rising Mechanic",
+    body: "Every base has a capture bonus that starts at 50 pts. Each day nobody captures it, the bonus rises by +10. The first player to capture a base that day earns the full bonus. Anyone who captures it later that same day gets 0 bonus — just ownership. The bonus resets to 50 the following night.",
   },
   {
     icon: "🔒",
-    title: "24-Hour Lock",
-    body: "After a base is captured it locks for 24 hours. No one can challenge it until the lock expires — so a successful capture always earns you at least a day of passive points.",
+    title: "Fortification",
+    body: "Physically visit one of your bases (within 30 m) and tap Fortify. This locks the base for the rest of the day — no one can capture it — and freezes the bonus so it won't rise overnight. Fortification expires at midnight and must be renewed daily.\n\nFortifying your own base: +5 pts.\nFortifying a teammate's base: +20 pts.",
   },
   {
     icon: "💰",
-    title: "Earning Points",
-    body: "You earn points passively every hour for each base your team holds. Capturing a base earns a bonus. Retaking a stronghold earns even more. Points reset monthly — every 1st of the month is a fresh start.",
+    title: "Passive Earnings",
+    body: "You earn points every hour for each base you hold — no need to be there. Holding more bases in the same city earns a corridor bonus:\n\n1 base → 1 pt/hr\n2 bases → ×1.10 per base\n3 bases → ×1.20 per base\n4+ bases → ×1.35 per base\n\nThis applies to solo players and teams equally.",
   },
   {
     icon: "👥",
     title: "Teams",
-    body: "Create or join a team of up to 5 players. To join, you must physically be within 1.5 km of the city. Teamwork multiplies your passive income — connected bases in a corridor earn a 10–35% bonus.",
+    body: "Create or join a team of up to 5 players. To join you must be within 1.5 km of the city. Each teammate has their own 5 tokens per day, so teams can capture far more bases than any solo player. Teammates cannot capture each other's bases — coordinate who covers which area.",
   },
   {
-    icon: "⭐",
-    title: "Strongholds",
-    body: "Hold a base for 7 consecutive days and it becomes a Stronghold — visually upgraded and worth a +20 pt bonus for any enemy who manages to capture it. A high-value target.",
-  },
-  {
-    icon: "🗺️",
-    title: "Visit Bonus",
-    body: "Spend 5+ minutes near any team-held base (not necessarily yours) to earn +25 pts. Max 3 different bases per day. Great for staying active on days you can't capture.",
+    icon: "🛡️",
+    title: "Team Defense",
+    body: "Any teammate can fortify any base your team holds. If you own a base on the other side of the city, a nearby teammate can fortify it for you and earn +20 pts. The whole team benefits from everyone staying active.",
   },
   {
     icon: "🏆",
     title: "Season & Trophies",
-    body: "Each month is a season. The top team earns the District Champions trophy. The most efficient team (best points per member) earns Most Efficient. Both trophies are permanent on your profile.",
-  },
-  {
-    icon: "🕗",
-    title: "Capture Window",
-    body: "Captures can only be started between 08:00 and 20:00 local time. Any capture still in progress at 20:00 is cancelled. Plan your day accordingly.",
+    body: "Each month is a season. On the 1st, all bases reset to neutral and season points reset to zero. The top team earns the District Champions trophy. The most efficient player (highest points per season) earns Most Efficient. Both trophies are permanent on your profile — XP never resets.",
   },
 ];
 
@@ -95,7 +90,7 @@ export default function TutorialModal({ visible, onClose }: Props) {
           <Text style={styles.tagline}>Capture. Hold. Dominate.</Text>
           <Text style={styles.intro}>
             Terra is a real-world territory game played in your city. Walk to
-            bases, capture them, defend them with your team, and top the
+            bases, capture them, fortify them with your team, and top the
             leaderboard before the month resets.
           </Text>
 

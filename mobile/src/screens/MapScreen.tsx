@@ -3,15 +3,15 @@
  * Full Mapbox map in dev build. Fallback list view in Expo Go.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, View, Text, Pressable, Alert, FlatList, Platform } from "react-native";
+import { StyleSheet, View, Text, Pressable, Alert, FlatList, Vibration } from "react-native";
 import { router } from "expo-router";
 import Constants from "expo-constants";
 import { useGameStore } from "../store/useGameStore";
-import { basesApi, captureApi, Base } from "../services/api";
+import { basesApi, captureApi, playersApi, Base } from "../services/api";
 import { useLocation } from "../hooks/useLocation";
-import { useCaptureLoop } from "../hooks/useCaptureLoop";
+import { usePushToken } from "../hooks/usePushToken";
+import { supabase } from "../services/supabase";
 import BasePanelSheet from "../components/BasePanelSheet";
-import CaptureOverlay from "../components/CaptureOverlay";
 import FtueOverlay from "../components/FtueOverlay";
 import TutorialModal from "../components/TutorialModal";
 
@@ -32,64 +32,214 @@ export default function MapScreen() {
   const setBases = useGameStore((s) => s.setBases);
   const userLat = useGameStore((s) => s.userLat);
   const userLon = useGameStore((s) => s.userLon);
-  const activeCapture = useGameStore((s) => s.activeCapture);
+  const setPlayer = useGameStore((s) => s.setPlayer);
   const ftueStep = useGameStore((s) => s.ftueStep);
+  const setFtueStep = useGameStore((s) => s.setFtueStep);
 
   const [selectedBase, setSelectedBase] = useState<Base | null>(null);
   const [tutorialVisible, setTutorialVisible] = useState(false);
+  const [risingVisible, setRisingVisible] = useState(false);
+  const [risingBases, setRisingBases] = useState<Base[]>([]);
+  const [tokenCountdown, setTokenCountdown] = useState("");
   const hasFetchedBases = useRef(false);
+  const latRef = useRef(userLat);
+  const lonRef = useRef(userLon);
+  useEffect(() => { latRef.current = userLat; }, [userLat]);
+  useEffect(() => { lonRef.current = userLon; }, [userLon]);
 
   useLocation(player?.city_id ?? undefined);
-  useCaptureLoop();
+  usePushToken();
 
   const cityId = player?.city_id ?? "palo-alto-ca";
 
-  // Fetch bases on mount using city center fallback
+  // Real-time base ownership updates — refreshes map when any capture/fortify happens
   useEffect(() => {
-    if (hasFetchedBases.current) return;
-    hasFetchedBases.current = true;
-    basesApi.list(cityId, 37.4419, -122.1430)
-      .then((res) => setBases(res.bases))
-      .catch(() => {});
+    const channel = supabase
+      .channel("base_ownership_changes")
+      .on("postgres_changes", { event: "*", schema: "public", table: "base_ownership" }, () => {
+        const lat = latRef.current ?? 37.4419;
+        const lon = lonRef.current ?? -122.1430;
+        basesApi.list(cityId, lat, lon)
+          .then((r) => useGameStore.getState().setBases(r.bases))
+          .catch(() => {});
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [cityId]);
+
+  // Token refill countdown — tokens reset at 16:00 UTC daily
+  useEffect(() => {
+    const update = () => {
+      if (player?.is_premium) { setTokenCountdown(""); return; }
+      const now = new Date();
+      const next = new Date();
+      next.setUTCHours(16, 0, 0, 0);
+      if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
+      const diffMs = next.getTime() - now.getTime();
+      const h = Math.floor(diffMs / 3_600_000);
+      const m = Math.floor((diffMs % 3_600_000) / 60_000);
+      setTokenCountdown(`${h}h ${m}m`);
+    };
+    update();
+    const t = setInterval(update, 60_000);
+    return () => clearInterval(t);
+  }, [player?.is_premium]);
+
+  // Fetch bases on mount, then refresh every 30s so enemy captures update live.
+  // Uses refs so the interval always reads the latest GPS coords, not the mount-time snapshot.
+  useEffect(() => {
+    const fetchBases = () => {
+      const lat = latRef.current ?? 37.4419;
+      const lon = lonRef.current ?? -122.1430;
+      basesApi.list(cityId, lat, lon).then((res) => setBases(res.bases)).catch((err) => {
+        console.error("[MapScreen] bases fetch failed:", err?.message ?? err);
+      });
+    };
+    if (!hasFetchedBases.current) {
+      hasFetchedBases.current = true;
+      fetchBases();
+    }
+    const interval = setInterval(fetchBases, 30_000);
+    return () => clearInterval(interval);
   }, []);
 
   const handleStartCapture = useCallback(async (base: Base) => {
     if (!userLat || !userLon) return;
-    const { startCapture, updateBase } = useGameStore.getState();
     try {
       const res = await captureApi.start(base.id, userLat, userLon);
       setSelectedBase(null);
-      if (res.completed) {
-        // Instant capture — no overlay needed, just show result
-        Alert.alert(
-          "Base Captured!",
-          `+${res.points_awarded} pts${res.was_stronghold ? "\nStronghold bonus!" : ""}`,
-          [{ text: "Nice!" }]
-        );
-        // Refresh the captured base so its colour updates on the map
-        basesApi.list(cityId, userLat, userLon)
-          .then((r) => useGameStore.getState().setBases(r.bases))
-          .catch(() => {});
-      } else {
-        startCapture(res as any, base.id);
-      }
+      Vibration.vibrate([0, 80, 60, 120]); // success pulse
+      // Advance FTUE from guided capture step to celebration
+      // Read ftueStep from store directly to avoid stale closure
+      if (useGameStore.getState().ftueStep === 3) setFtueStep(4);
+      const bonusMsg = res.points_awarded > 0
+        ? `+${res.points_awarded} capture bonus!`
+        : "Ownership transferred — bonus already claimed today.";
+      Alert.alert("Base Captured!", bonusMsg, [{ text: "Nice!" }]);
+      // Refresh bases and player stats in parallel so HUD updates immediately
+      basesApi.list(cityId, userLat, userLon)
+        .then((r) => useGameStore.getState().setBases(r.bases))
+        .catch(() => {});
+      playersApi.getMe().then(setPlayer).catch(() => {});
     } catch (e: any) {
-      Alert.alert("Cannot start capture", e.message);
+      Vibration.vibrate(300); // error buzz
+      Alert.alert("Cannot capture", e.message);
     }
   }, [userLat, userLon]);
 
-  const teamBases = player?.team_id
+  const handleFortify = useCallback(async (base: Base) => {
+    if (!userLat || !userLon) return;
+    try {
+      const res = await captureApi.fortify(base.id, userLat, userLon);
+      setSelectedBase(null);
+      const msg = res.points_awarded > 0
+        ? `Teammate's base secured! +${res.points_awarded} pts`
+        : "Base fortified — no one can capture it today.";
+      Alert.alert("Fortified!", msg, [{ text: "Done" }]);
+      basesApi.list(cityId, userLat, userLon)
+        .then((r) => useGameStore.getState().setBases(r.bases))
+        .catch(() => {});
+      playersApi.getMe().then(setPlayer).catch(() => {});
+    } catch (e: any) {
+      Alert.alert("Cannot fortify", e.message);
+    }
+  }, [userLat, userLon]);
+
+  // Count bases belonging to this player (team bases or solo captures)
+  const myBases = player?.team_id
     ? bases.filter((b) => b.team_id === player.team_id).length
-    : 0;
-  const ptsPerHour = teamBases * 10;
+    : bases.filter((b) => b.captured_by === player?.id).length;
+
+  // Estimate pts/hr including corridor bonus (mirrors corridor.py BFS logic).
+  // Corridor tiers: 2 bases = +10%, 3 = +20%, 4+ = +35%.
+  const ptsPerHour = (() => {
+    const ownedBases = player?.team_id
+      ? bases.filter((b) => b.team_id === player.team_id)
+      : bases.filter((b) => b.captured_by === player?.id);
+    if (ownedBases.length === 0) return 0;
+
+    const R = 6371000;
+    function distM(a: typeof ownedBases[0], b: typeof ownedBases[0]) {
+      const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+      const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+      const x = Math.sin(dLat / 2) ** 2 +
+        Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+    }
+
+    const visited = new Set<string>();
+    let total = 0;
+    for (const base of ownedBases) {
+      if (visited.has(base.id)) continue;
+      const component = [base];
+      visited.add(base.id);
+      const queue = [base];
+      while (queue.length) {
+        const cur = queue.shift()!;
+        for (const other of ownedBases) {
+          if (!visited.has(other.id) && distM(cur, other) <= 500) {
+            visited.add(other.id);
+            component.push(other);
+            queue.push(other);
+          }
+        }
+      }
+      const mult = component.length >= 4 ? 1.35 : component.length === 3 ? 1.20 : component.length === 2 ? 1.10 : 1.0;
+      total += component.length * mult;
+    }
+    return Math.round(total * 10) / 10;
+  })();
+
+  // Corridor edges: pairs of owned bases within 500m of each other (same owner/team).
+  // Used to draw connecting lines on the map.
+  const corridorEdges = React.useMemo(() => {
+    const owned = player?.team_id
+      ? bases.filter((b) => b.team_id === player.team_id)
+      : bases.filter((b) => b.captured_by === player?.id);
+
+    const edges: [typeof owned[0], typeof owned[0]][] = [];
+    const R = 6371000;
+
+    for (let i = 0; i < owned.length; i++) {
+      for (let j = i + 1; j < owned.length; j++) {
+        const a = owned[i], bx = owned[j];
+        const dLat = ((bx.lat - a.lat) * Math.PI) / 180;
+        const dLon = ((bx.lon - a.lon) * Math.PI) / 180;
+        const x = Math.sin(dLat / 2) ** 2 +
+          Math.cos((a.lat * Math.PI) / 180) * Math.cos((bx.lat * Math.PI) / 180) *
+          Math.sin(dLon / 2) ** 2;
+        const dist = R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+        if (dist <= 500) edges.push([a, bx]);
+      }
+    }
+    return edges;
+  }, [bases, player?.team_id, player?.id]);
+
+  const geoJsonCorridors = React.useMemo(() => ({
+    type: "FeatureCollection" as const,
+    features: corridorEdges.map(([a, bx], i) => ({
+      type: "Feature" as const,
+      id: `corridor-${i}`,
+      geometry: {
+        type: "LineString" as const,
+        coordinates: [[a.lon, a.lat], [bx.lon, bx.lat]],
+      },
+      properties: { color: a.team_color ?? "#4CAF50" },
+    })),
+  }), [corridorEdges]);
 
   const hudTokens = (
     <View style={styles.hud}>
       <View style={styles.hudRow}>
         <Text style={styles.hudLabel}>Tokens</Text>
-        <Text style={[styles.hudValue, player?.is_premium && { color: "#FFD700" }]}>
-          {player?.is_premium ? "∞" : `${player?.capture_tokens ?? 0}/5`}
-        </Text>
+        <View style={{ alignItems: "flex-end" }}>
+          <Text style={[styles.hudValue, player?.is_premium && { color: "#FFD700" }]}>
+            {player?.is_premium ? "∞" : `${player?.capture_tokens ?? 0}/5`}
+          </Text>
+          {!player?.is_premium && tokenCountdown ? (
+            <Text style={styles.hudCountdown}>reset in {tokenCountdown}</Text>
+          ) : null}
+        </View>
       </View>
       <View style={styles.hudDivider} />
       <View style={styles.hudRow}>
@@ -99,7 +249,7 @@ export default function MapScreen() {
       <View style={styles.hudDivider} />
       <View style={styles.hudRow}>
         <Text style={styles.hudLabel}>Captured</Text>
-        <Text style={styles.hudValue}>{teamBases}</Text>
+        <Text style={styles.hudValue}>{myBases}</Text>
       </View>
       <View style={styles.hudDivider} />
       <View style={styles.hudRow}>
@@ -113,6 +263,49 @@ export default function MapScreen() {
     <Pressable style={styles.tutorialBtn} onPress={() => setTutorialVisible(true)} hitSlop={8}>
       <Text style={styles.tutorialBtnText}>?</Text>
     </Pressable>
+  );
+
+  const handleOpenRising = () => {
+    if (!userLat || !userLon || !player?.city_id) return;
+    basesApi.rising(player.city_id, userLat, userLon)
+      .then((r) => { setRisingBases(r.bases); setRisingVisible(true); })
+      .catch((e: any) => Alert.alert("Failed to load targets", e?.message ?? "Try again"));
+  };
+
+  const risingButton = (
+    <Pressable style={styles.risingBtn} onPress={handleOpenRising} hitSlop={8}>
+      <Text style={styles.risingBtnText}>🎯</Text>
+    </Pressable>
+  );
+
+  const risingSheet = risingVisible && (
+    <View style={styles.risingSheet}>
+      <View style={styles.risingHeader}>
+        <Text style={styles.risingTitle}>Rising Targets</Text>
+        <Pressable onPress={() => setRisingVisible(false)} hitSlop={12}>
+          <Text style={styles.risingClose}>✕</Text>
+        </Pressable>
+      </View>
+      <Text style={styles.risingSub}>Uncaptured · highest bonus first</Text>
+      <FlatList
+        data={risingBases}
+        keyExtractor={(b) => b.id}
+        style={{ maxHeight: 280 }}
+        renderItem={({ item: b }) => (
+          <Pressable
+            style={styles.risingRow}
+            onPress={() => { setRisingVisible(false); setSelectedBase(b); }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.risingName}>{b.name}</Text>
+              <Text style={styles.risingMeta}>{b.type}</Text>
+            </View>
+            <Text style={styles.risingBonus}>+{b.capture_bonus_pts} pts</Text>
+          </Pressable>
+        )}
+        ListEmptyComponent={<Text style={styles.risingEmpty}>No uncaptured bases nearby</Text>}
+      />
+    </View>
   );
 
   const anonBanner = !player?.username && (
@@ -147,9 +340,6 @@ export default function MapScreen() {
                   {b.team_name ?? "Neutral"} · {b.type}
                 </Text>
               </View>
-              {b.lock_expires_at && new Date(b.lock_expires_at) > new Date() && (
-                <Text style={styles.locked}>🔒</Text>
-              )}
             </Pressable>
           )}
           ListEmptyComponent={
@@ -160,22 +350,25 @@ export default function MapScreen() {
         />
         {hudTokens}
         {tutorialButton}
-        {selectedBase && !activeCapture && (
+        {selectedBase && (
           <BasePanelSheet
             base={selectedBase}
             onClose={() => setSelectedBase(null)}
             onCapture={() => handleStartCapture(selectedBase)}
+            onFortify={() => handleFortify(selectedBase)}
             playerLat={userLat}
             playerLon={userLon}
             playerTeamId={player?.team_id ?? null}
+            playerId={player?.id ?? null}
           />
         )}
-        {activeCapture && <CaptureOverlay />}
         <View style={styles.devBanner}>
           <Text style={styles.devBannerText}>
             Map view requires a dev build — use the list above to test captures
           </Text>
         </View>
+        {risingButton}
+        {risingSheet}
         <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
       </View>
     );
@@ -212,6 +405,30 @@ export default function MapScreen() {
           animationDuration={0}
         />
         <MapboxGL.UserLocation visible animated />
+
+        {/* Corridor connection lines — rendered below base circles */}
+        <MapboxGL.ShapeSource id="corridors-source" shape={geoJsonCorridors}>
+          <MapboxGL.LineLayer
+            id="corridors-glow"
+            style={{
+              lineColor: ["get", "color"],
+              lineWidth: 6,
+              lineOpacity: 0.15,
+              lineCap: "round",
+            }}
+          />
+          <MapboxGL.LineLayer
+            id="corridors-line"
+            style={{
+              lineColor: ["get", "color"],
+              lineWidth: 2,
+              lineOpacity: 0.6,
+              lineCap: "round",
+              lineDasharray: [4, 3],
+            }}
+          />
+        </MapboxGL.ShapeSource>
+
         <MapboxGL.ShapeSource
           id="bases-source"
           shape={geoJsonBases}
@@ -243,23 +460,24 @@ export default function MapScreen() {
       </MapboxGL.MapView>
 
       {hudTokens}
-      {tutorialButton}
 
-      {selectedBase && !activeCapture && (
+      {selectedBase && (
         <BasePanelSheet
           base={selectedBase}
           onClose={() => setSelectedBase(null)}
           onCapture={() => handleStartCapture(selectedBase)}
+          onFortify={() => handleFortify(selectedBase)}
           playerLat={userLat}
           playerLon={userLon}
           playerTeamId={player?.team_id ?? null}
+          playerId={player?.id ?? null}
         />
       )}
-      {activeCapture && <CaptureOverlay />}
-      {!player?.ftue_completed && ftueStep < 4 && (
+      {!player?.ftue_completed && ftueStep < 5 && (
         <FtueOverlay bases={bases} userLat={userLat} userLon={userLon} />
       )}
       {anonBanner}
+      {tutorialButton}
       <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
     </View>
   );
@@ -303,6 +521,42 @@ const styles = StyleSheet.create({
     borderColor: "#333",
   },
   tutorialBtnText: { color: "#AAAAAA", fontSize: 16, fontWeight: "700" },
+  hudCountdown: { color: "#666", fontSize: 9, marginTop: 1 },
+  risingBtn: {
+    position: "absolute",
+    bottom: 32,
+    left: 58,
+    backgroundColor: "rgba(0,0,0,0.7)",
+    borderRadius: 20,
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#333",
+  },
+  risingBtnText: { fontSize: 18 },
+  risingSheet: {
+    position: "absolute",
+    bottom: 0, left: 0, right: 0,
+    backgroundColor: "#1A1A1A",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    paddingBottom: 40,
+  },
+  risingHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 },
+  risingTitle: { color: "#FFF", fontSize: 18, fontWeight: "700" },
+  risingClose: { color: "#666", fontSize: 18 },
+  risingSub: { color: "#666", fontSize: 12, marginBottom: 12 },
+  risingRow: {
+    flexDirection: "row", alignItems: "center",
+    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#222",
+  },
+  risingName: { color: "#FFF", fontSize: 15, fontWeight: "600" },
+  risingMeta: { color: "#666", fontSize: 12, marginTop: 2 },
+  risingBonus: { color: "#FFD700", fontSize: 16, fontWeight: "700" },
+  risingEmpty: { color: "#555", textAlign: "center", paddingVertical: 20 },
   fallbackTitle: { color: "#FFF", fontSize: 22, fontWeight: "800", paddingHorizontal: 20, marginBottom: 4 },
   fallbackSub: { color: "#666", fontSize: 13, paddingHorizontal: 20, marginBottom: 16 },
   baseRow: {

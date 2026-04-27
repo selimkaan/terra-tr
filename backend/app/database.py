@@ -1,9 +1,12 @@
 from __future__ import annotations
-from typing import Optional
 from supabase import create_client, Client
 from app.config import settings
 
-_client: Optional[Client] = None
+# Singleton client reused across requests.
+# Supabase free tier closes idle HTTP connections after ~60s; httpx will
+# transparently reconnect on the next request, so a persistent client is safe
+# and avoids the ~2s TCP+TLS handshake cost on every single API call.
+_client: Client | None = None
 
 
 def get_db() -> Client:

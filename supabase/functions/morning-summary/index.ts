@@ -1,84 +1,83 @@
 /**
  * Terra — Morning Summary Edge Function
- * Scheduled via pg_cron at 07:45 local time (proxied to 15:45 UTC for PST).
- * Sends one push notification per player who:
- *   - Has a push token
- *   - Has been active in the last 7 days
- *   - Has at least one team-held base OR is at risk of losing one
+ * Triggered by Supabase pg_cron at 15:45 UTC (07:45 PST) — wired in migration 005.
  *
- * Notification content:
- *   - Bases held + points earned overnight
- *   - Number of bases at risk (lock about to expire)
+ * For each player with a push token active in the last 7 days:
+ *   - Counts bases held (solo capture or team)
+ *   - Counts unfortified bases vulnerable today
+ *   - Sends one Expo push notification
  */
-import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const supabase = createClient(
-  Deno.env.get("SUPABASE_URL")!,
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-);
+const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 
-serve(async () => {
-  // Get all active players with push tokens who have teams
-  const { data: players } = await supabase
+Deno.serve(async () => {
+  const supabase = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  );
+
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const today = new Date().toISOString().slice(0, 10);
+
+  const { data: players, error } = await supabase
     .from("players")
-    .select("id, username, team_id, city_id, push_token, last_active_at")
+    .select("id, username, push_token, season_points")
     .not("push_token", "is", null)
-    .not("team_id", "is", null)
-    .gt("last_active_at", new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString());
+    .gt("last_active_at", sevenDaysAgo);
 
-  if (!players?.length) {
-    return new Response(JSON.stringify({ sent: 0 }), { status: 200 });
-  }
+  if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 });
+  if (!players?.length) return new Response(JSON.stringify({ sent: 0 }), { status: 200 });
 
-  const notifications = [];
+  const messages: object[] = [];
 
   for (const player of players) {
-    // Count bases held by team
-    const { count: basesHeld } = await supabase
+    // Solo bases (captured_by = this player)
+    const { count: soloBases } = await supabase
       .from("base_ownership")
-      .select("base_id", { count: "exact" })
-      .eq("team_id", player.team_id);
+      .select("base_id", { count: "exact", head: true })
+      .eq("captured_by", player.id);
 
-    // Count bases with lock expiring in next 2 hours (vulnerable)
-    const twoHoursFromNow = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    if (!soloBases) continue;
+
+    // Unfortified bases — vulnerable to capture today
     const { count: vulnerable } = await supabase
       .from("base_ownership")
-      .select("base_id", { count: "exact" })
-      .eq("team_id", player.team_id)
-      .lt("lock_expires_at", twoHoursFromNow)
-      .gt("lock_expires_at", new Date().toISOString());
+      .select("base_id", { count: "exact", head: true })
+      .eq("captured_by", player.id)
+      .or(`fortified_until.is.null,fortified_until.neq.${today}`);
 
-    // Get season points earned overnight (last 8 hours)
-    const eightHoursAgo = new Date(Date.now() - 8 * 60 * 60 * 1000).toISOString();
-    const { data: ticks } = await supabase
-      .from("passive_point_ticks")
-      .select("points")
-      .eq("team_id", player.team_id)
-      .gt("tick_at", eightHoursAgo);
+    const held = soloBases ?? 0;
+    const vuln = vulnerable ?? 0;
 
-    const overnightPts = ticks?.reduce((sum, t) => sum + t.points, 0) ?? 0;
+    let body = `You hold ${held} base${held !== 1 ? "s" : ""} · ${player.season_points} pts this season`;
+    if (vuln > 0) {
+      body += ` · ⚠️ ${vuln} unfortified — at risk today`;
+    } else if (held > 0) {
+      body += " · All bases fortified";
+    }
 
-    let body = `You hold ${basesHeld ?? 0} base${basesHeld !== 1 ? "s" : ""}`;
-    if (overnightPts > 0) body += ` · +${overnightPts} pts overnight`;
-    if (vulnerable && vulnerable > 0) body += ` · ⚠ ${vulnerable} base${vulnerable !== 1 ? "s" : ""} vulnerable`;
-
-    notifications.push({
+    messages.push({
       to: player.push_token,
       title: "Good morning, Terra",
       body,
-      data: { type: "morning_summary", team_id: player.team_id },
       sound: "default",
+      data: { type: "morning_summary" },
     });
   }
 
-  // Send via Expo Push API
-  const res = await fetch("https://exp.host/--/api/v2/push/send", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(notifications),
-  });
+  // Expo accepts up to 100 messages per batch
+  let sent = 0;
+  for (let i = 0; i < messages.length; i += 100) {
+    await fetch(EXPO_PUSH_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(messages.slice(i, i + 100)),
+    });
+    sent += Math.min(100, messages.length - i);
+  }
 
-  const result = await res.json();
-  return new Response(JSON.stringify({ sent: notifications.length, result }), { status: 200 });
+  return new Response(JSON.stringify({ sent }), {
+    headers: { "Content-Type": "application/json" },
+  });
 });

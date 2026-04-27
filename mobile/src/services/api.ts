@@ -50,6 +50,10 @@ export const playersApi = {
     request<PlayerStats>("GET", `/v1/players/${playerId}/stats`),
   activatePremium: () =>
     request<Player>("POST", "/v1/players/me/premium"),
+  savePushToken: (token: string) =>
+    request<{ status: string }>("POST", "/v1/players/me/push-token", { token }),
+  setColor: (color: string) =>
+    request<Player>("POST", "/v1/players/me/color", { color }),
   search: (username: string) =>
     request<{ players: Player[] }>("GET", "/v1/players/search", undefined, { username }),
 };
@@ -60,25 +64,19 @@ export const basesApi = {
     request<{ bases: Base[] }>("GET", "/v1/bases", undefined, {
       city_id: cityId, lat, lon, radius_m: radiusM,
     }),
+  rising: (cityId: string, lat: number, lon: number) =>
+    request<{ bases: Base[] }>("GET", "/v1/bases/rising", undefined, {
+      city_id: cityId, lat, lon,
+    }),
   get: (baseId: string) => request<Base>("GET", `/v1/bases/${baseId}`),
 };
 
 // ── Capture ──────────────────────────────────────────────────────────────────
 export const captureApi = {
   start: (baseId: string, lat: number, lon: number) =>
-    request<CaptureStartResponse>("POST", "/v1/capture/start", { base_id: baseId, lat, lon }),
-  heartbeat: (sessionId: string, lat: number, lon: number, isMoving: boolean) =>
-    request<HeartbeatResponse>("POST", "/v1/capture/heartbeat", {
-      session_id: sessionId, lat, lon, is_moving: isMoving,
-    }),
-  complete: (sessionId: string, lat: number, lon: number) =>
-    request<CaptureCompleteResponse>("POST", "/v1/capture/complete", {
-      session_id: sessionId, lat, lon,
-    }),
-  abandon: (sessionId: string) =>
-    request<{ outcome: string; partial_points: number }>("POST", "/v1/capture/abandon", undefined, {
-      session_id: sessionId,
-    }),
+    request<CaptureResult>("POST", "/v1/capture/start", { base_id: baseId, lat, lon }),
+  fortify: (baseId: string, lat: number, lon: number) =>
+    request<FortifyResult>("POST", "/v1/capture/fortify", { base_id: baseId, lat, lon }),
 };
 
 // ── Teams ────────────────────────────────────────────────────────────────────
@@ -90,6 +88,8 @@ export const teamsApi = {
     request<{ request_id: string; status: string }>("POST", `/v1/teams/${teamId}/join`, { team_id: teamId, lat, lon }),
   approveJoin: (teamId: string, requestId: string) =>
     request<{ status: string }>("POST", `/v1/teams/${teamId}/approve/${requestId}`),
+  getJoinRequests: (teamId: string) =>
+    request<{ requests: JoinRequest[] }>("GET", `/v1/teams/${teamId}/join-requests`),
   leave: (teamId: string) =>
     request<{ status: string }>("DELETE", `/v1/teams/${teamId}/leave`),
 };
@@ -143,6 +143,7 @@ export interface Player {
   capture_tokens: number;
   ftue_completed: boolean;
   is_premium: boolean;
+  color: string | null;
 }
 
 export interface PlayerStats extends Player {
@@ -164,6 +165,12 @@ export interface Base {
   is_stronghold: boolean;
   consecutive_days: number;
   lock_expires_at: string | null;
+  captured_by: string | null;
+  captured_by_username: string | null;
+  captured_at: string | null;
+  capture_bonus_pts: number;
+  bonus_claimed_date: string | null;
+  fortified_until: string | null;
 }
 
 export interface Team {
@@ -179,6 +186,13 @@ export interface Team {
 
 export interface TeamDetail extends Team {
   members: Player[];
+}
+
+export interface JoinRequest {
+  id: string;
+  player_id: string;
+  username: string | null;
+  created_at: string;
 }
 
 export interface ChatMessage {
@@ -204,6 +218,7 @@ export interface LeaderboardPlayer {
   xp: number;
   team_name: string | null;
   team_color: string | null;
+  bases_held: number;
 }
 
 export interface Trophy {
@@ -219,31 +234,18 @@ export interface Friend {
   addressee: { id: string; username: string };
 }
 
-export interface CaptureStartResponse {
-  completed: boolean;
-  // instant mode — these are present when completed=true
-  outcome?: string;
-  points_awarded?: number;
-  was_stronghold?: boolean;
-  base_id?: string;
-  // normal mode — these are present when completed=false
-  session_id?: string;
-  target_walk_secs?: number;
-  message?: string;
-}
-
-export interface HeartbeatResponse {
-  status: "active" | "out_of_range";
-  cumulative_walk_secs: number;
-  target_walk_secs: number;
-  ready_to_complete: boolean;
-}
-
-export interface CaptureCompleteResponse {
+export interface CaptureResult {
   outcome: "success";
   points_awarded: number;
-  was_stronghold: boolean;
+  bonus_already_claimed: boolean;
   base_id: string;
+}
+
+export interface FortifyResult {
+  outcome: "fortified";
+  base_id: string;
+  fortified_until: string;
+  points_awarded: number;
 }
 
 export interface VisitCheckinResponse {
