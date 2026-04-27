@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import secrets
+import string
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -6,6 +8,17 @@ from pydantic import BaseModel
 from app.config import settings
 from app.database import get_db
 from app.auth import get_current_player, invalidate_player_cache
+
+
+def _generate_join_code(db) -> str:
+    """Generate a unique 6-char uppercase alphanumeric join code."""
+    chars = string.ascii_uppercase + string.digits
+    for _ in range(20):  # retry up to 20 times on collision
+        code = "".join(secrets.choice(chars) for _ in range(6))
+        existing = db.table("teams").select("id").eq("join_code", code).maybe_single().execute()
+        if not existing.data:
+            return code
+    raise RuntimeError("Could not generate unique join code")
 
 router = APIRouter()
 
@@ -56,13 +69,15 @@ def create_team(
     if existing.data:
         raise HTTPException(status_code=409, detail="Team name already taken in this city")
 
-    # Create team (captain set after)
+    # Create team
+    join_code = _generate_join_code(db)
     team = db.table("teams").insert({
         "city_id": body.city_id,
         "name": body.name,
         "color": body.color,
         "captain_id": player["id"],
         "member_count": 1,
+        "join_code": join_code,
     }).execute()
 
     team_id = team.data[0]["id"]
@@ -72,6 +87,7 @@ def create_team(
         "team_id": team_id,
         "city_id": body.city_id,
     }).eq("id", player["id"]).execute()
+    invalidate_player_cache(player["auth_id"])
 
     return team.data[0]
 
@@ -176,10 +192,10 @@ def get_join_requests(
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
 ):
-    """Returns pending join requests. Only the captain can see these."""
+    """Returns pending join requests. Only the captain gets real data; others get an empty list."""
     team = db.table("teams").select("captain_id").eq("id", team_id).maybe_single().execute()
     if not team.data or team.data["captain_id"] != player["id"]:
-        raise HTTPException(status_code=403, detail="Only the captain can view join requests")
+        return {"requests": []}
 
     requests = (
         db.table("team_join_requests")
@@ -190,16 +206,25 @@ def get_join_requests(
         .execute()
     )
 
-    # Attach usernames
-    result = []
-    for r in requests.data:
-        p = db.table("players").select("username").eq("id", r["player_id"]).maybe_single().execute()
-        result.append({
-            **r,
-            "username": p.data.get("username") if p.data else None,
-        })
+    # Batch-fetch usernames in one query instead of N separate queries
+    player_ids = [r["player_id"] for r in requests.data]
+    if player_ids:
+        players_data = db.table("players").select("id, username").in_("id", player_ids).execute()
+        username_map = {p["id"]: p.get("username") for p in (players_data.data or [])}
+    else:
+        username_map = {}
 
+    result = [{**r, "username": username_map.get(r["player_id"])} for r in requests.data]
     return {"requests": result}
+
+
+@router.get("/code/{code}")
+def get_team_by_code(code: str, db=Depends(get_db)):
+    """Look up a team by its 6-char join code. Returns a lightweight preview."""
+    team = db.table("teams").select("id, name, color, member_count, city_id").eq("join_code", code.upper()).maybe_single().execute()
+    if not team.data:
+        raise HTTPException(status_code=404, detail="No team found with that code")
+    return team.data
 
 
 @router.get("/{team_id}")

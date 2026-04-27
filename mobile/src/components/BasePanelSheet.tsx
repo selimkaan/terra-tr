@@ -6,6 +6,7 @@
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet, Pressable, TouchableOpacity } from "react-native";
 import { Base } from "../services/api";
+import { distanceM } from "../utils/geo";
 
 interface Props {
   base: Base;
@@ -16,17 +17,9 @@ interface Props {
   playerLon: number | null;
   playerTeamId: string | null;
   playerId: string | null;
+  corridorMult?: number; // current corridor multiplier for this base (default 1.0)
 }
 
-function haversineM(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371000;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 function todayStr(): string {
   const d = new Date();
@@ -44,10 +37,11 @@ export default function BasePanelSheet({
   playerLon,
   playerTeamId,
   playerId,
+  corridorMult = 1.0,
 }: Props) {
   const distM = useMemo(() => {
     if (playerLat === null || playerLon === null) return null;
-    return haversineM(playerLat, playerLon, base.lat, base.lon);
+    return distanceM(playerLat, playerLon, base.lat, base.lon);
   }, [playerLat, playerLon, base.lat, base.lon]);
 
   const today = todayStr();
@@ -65,7 +59,7 @@ export default function BasePanelSheet({
   const isFortified = base.fortified_until === today;
   const bonusClaimed = base.bonus_claimed_date === today;
   const captureBonusPts = base.capture_bonus_pts ?? 50;
-  const holdingPtsPerHr = 1;
+  const holdingPtsPerHr = corridorMult > 1.0 ? corridorMult.toFixed(2).replace(/\.?0+$/, "") : "1";
 
   // Same-day fortification: a base captured today is auto-fortified until midnight — cannot be recaptured
   const capturedToday = base.captured_at ? base.captured_at.slice(0, 10) === today : false;
@@ -73,10 +67,12 @@ export default function BasePanelSheet({
   // Owner label
   const ownerLabel = isOwned
     ? "Your base"
-    : base.team_name
-    ? `Held by ${base.team_name}`
+    : base.captured_by_username && base.team_name
+    ? `Held by ${base.captured_by_username} (${base.team_name})`
     : base.captured_by_username
     ? `Held by ${base.captured_by_username}`
+    : base.team_name
+    ? `Held by ${base.team_name}`
     : base.captured_by
     ? "Held by anonymous"
     : "Neutral";
@@ -210,7 +206,12 @@ export default function BasePanelSheet({
           <Pressable style={[styles.btn, styles.btnCapture]} onPress={onCapture}>
             <Text style={styles.btnText}>{isNeutral ? "Claim" : "Capture"}</Text>
           </Pressable>
-        ) : null}
+        ) : (
+          // ── Out of range ──────────────────────────────────────────────────
+          <View style={[styles.btn, styles.btnOwned]}>
+            <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 30m to capture</Text>
+          </View>
+        )}
       </View>
     </View>
   );

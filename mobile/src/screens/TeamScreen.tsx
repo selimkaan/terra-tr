@@ -18,21 +18,24 @@ export default function TeamScreen() {
   const [newTeamName, setNewTeamName] = useState("");
   const [newTeamColor, setNewTeamColor] = useState("#4CAF50");
 
+  // Join by code
+  const [showJoinCode, setShowJoinCode] = useState(false);
+  const [codeInput, setCodeInput] = useState("");
+  const [codePreview, setCodePreview] = useState<{ id: string; name: string; color: string; member_count: number } | null>(null);
+  const [codeLookupLoading, setCodeLookupLoading] = useState(false);
+  const [joinLoading, setJoinLoading] = useState(false);
+
   useEffect(() => {
     if (!player?.team_id) return;
     setLoading(true);
+    // Fetch team detail and join requests in parallel
     teamsApi.get(player.team_id)
       .then((t) => { setTeamDetail(t); setTeam(t); })
       .finally(() => setLoading(false));
-  }, [player?.team_id]);
-
-  // Captains fetch pending join requests
-  useEffect(() => {
-    if (!player?.team_id || !teamDetail || teamDetail.captain_id !== player.id) return;
     teamsApi.getJoinRequests(player.team_id)
       .then((r) => setJoinRequests(r.requests))
-      .catch(() => {});
-  }, [player?.team_id, teamDetail]);
+      .catch(() => {}); // silently ignored for non-captains
+  }, [player?.team_id]);
 
   const handleCreateTeam = async () => {
     if (!newTeamName.trim()) {
@@ -50,6 +53,39 @@ export default function TeamScreen() {
       setShowCreate(false);
     } catch (e: any) {
       Alert.alert("Failed to create team", e.message);
+    }
+  };
+
+  const handleLookupCode = async () => {
+    const code = codeInput.trim().toUpperCase();
+    if (code.length !== 6) { Alert.alert("Enter a 6-character code"); return; }
+    setCodeLookupLoading(true);
+    try {
+      const result = await teamsApi.lookupByCode(code);
+      setCodePreview(result);
+    } catch (e: any) {
+      Alert.alert("Not found", e.message ?? "No team with that code");
+      setCodePreview(null);
+    } finally {
+      setCodeLookupLoading(false);
+    }
+  };
+
+  const handleJoinByCode = async () => {
+    if (!codePreview) return;
+    const loc = useGameStore.getState();
+    if (!loc.userLat || !loc.userLon) { Alert.alert("Location needed", "Enable location to join a team"); return; }
+    setJoinLoading(true);
+    try {
+      await teamsApi.requestJoin(codePreview.id, loc.userLat, loc.userLon);
+      Alert.alert("Request sent!", `Your request to join ${codePreview.name} has been sent. Wait for the captain to approve.`);
+      setShowJoinCode(false);
+      setCodeInput("");
+      setCodePreview(null);
+    } catch (e: any) {
+      Alert.alert("Could not request join", e.message);
+    } finally {
+      setJoinLoading(false);
     }
   };
 
@@ -91,13 +127,20 @@ export default function TeamScreen() {
     return (
       <View style={styles.container}>
         <Text style={styles.title}>No Team</Text>
-        <Text style={styles.subtitle}>Create your own or ask a captain to invite you.</Text>
+        <Text style={styles.subtitle}>Create your own or join with a code from a captain.</Text>
 
-        {!showCreate ? (
-          <Pressable style={styles.btn} onPress={() => setShowCreate(true)}>
-            <Text style={styles.btnText}>Create Team</Text>
-          </Pressable>
-        ) : (
+        {!showCreate && !showJoinCode && (
+          <View style={{ gap: 12 }}>
+            <Pressable style={styles.btn} onPress={() => setShowCreate(true)}>
+              <Text style={styles.btnText}>Create Team</Text>
+            </Pressable>
+            <Pressable style={[styles.btn, styles.btnSecondary]} onPress={() => setShowJoinCode(true)}>
+              <Text style={styles.btnText}>Join with Code</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {showCreate && (
           <View style={styles.createForm}>
             <TextInput
               style={styles.input}
@@ -125,6 +168,51 @@ export default function TeamScreen() {
               <Text style={styles.btnText}>Create</Text>
             </Pressable>
             <Pressable onPress={() => setShowCreate(false)}>
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {showJoinCode && (
+          <View style={styles.createForm}>
+            <Text style={styles.label}>Enter 6-character team code</Text>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <TextInput
+                style={[styles.input, { flex: 1, letterSpacing: 4, fontSize: 20, fontWeight: "700" }]}
+                placeholder="ABC123"
+                placeholderTextColor="#444"
+                value={codeInput}
+                onChangeText={(t) => { setCodeInput(t.toUpperCase()); setCodePreview(null); }}
+                maxLength={6}
+                autoCapitalize="characters"
+              />
+              <Pressable
+                style={[styles.btn, { paddingHorizontal: 16 }, codeLookupLoading && { opacity: 0.5 }]}
+                onPress={handleLookupCode}
+                disabled={codeLookupLoading}
+              >
+                <Text style={styles.btnText}>{codeLookupLoading ? "..." : "Find"}</Text>
+              </Pressable>
+            </View>
+
+            {codePreview && (
+              <View style={styles.codePreview}>
+                <View style={[styles.colorDot, { backgroundColor: codePreview.color }]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.memberName}>{codePreview.name}</Text>
+                  <Text style={styles.memberBases}>{codePreview.member_count}/5 members</Text>
+                </View>
+                <Pressable
+                  style={[styles.btn, { paddingHorizontal: 16, paddingVertical: 10 }, joinLoading && { opacity: 0.5 }]}
+                  onPress={handleJoinByCode}
+                  disabled={joinLoading}
+                >
+                  <Text style={styles.btnText}>{joinLoading ? "..." : "Request"}</Text>
+                </Pressable>
+              </View>
+            )}
+
+            <Pressable onPress={() => { setShowJoinCode(false); setCodeInput(""); setCodePreview(null); }}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </View>
@@ -186,6 +274,17 @@ export default function TeamScreen() {
         </>
       )}
 
+      {/* Invite code — visible to all members so anyone can share it */}
+      {t.join_code && (
+        <View style={styles.codeCard}>
+          <View>
+            <Text style={styles.codeLabel}>Invite Code</Text>
+            <Text style={styles.codeValue}>{t.join_code}</Text>
+          </View>
+          <Text style={styles.codeSub}>Share this with friends to join your team</Text>
+        </View>
+      )}
+
       <Pressable style={[styles.btn, styles.btnDanger, { marginTop: 32 }]} onPress={handleLeave}>
         <Text style={styles.btnText}>Leave Team</Text>
       </Pressable>
@@ -227,6 +326,21 @@ const styles = StyleSheet.create({
   colorDot: { width: 32, height: 32, borderRadius: 16 },
   colorDotSelected: { borderWidth: 3, borderColor: "#FFF" },
   cancelText: { color: "#888", textAlign: "center", paddingVertical: 8 },
+  btnSecondary: { backgroundColor: "#1E3A1E" },
+  codePreview: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    backgroundColor: "#1A1A1A", borderRadius: 12, padding: 14,
+  },
+  codeCard: {
+    backgroundColor: "#1A1A1A", borderRadius: 12, padding: 16,
+    marginTop: 24, borderWidth: 1, borderColor: "#2A2A2A",
+  },
+  codeLabel: { color: "#888", fontSize: 12, marginBottom: 4 },
+  codeValue: {
+    color: "#4CAF50", fontSize: 32, fontWeight: "800",
+    letterSpacing: 6,
+  },
+  codeSub: { color: "#555", fontSize: 12, marginTop: 8 },
   requestRow: {
     flexDirection: "row", justifyContent: "space-between", alignItems: "center",
     paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#1A1A1A",

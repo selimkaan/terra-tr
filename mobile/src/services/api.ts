@@ -92,6 +92,10 @@ export const teamsApi = {
     request<{ requests: JoinRequest[] }>("GET", `/v1/teams/${teamId}/join-requests`),
   leave: (teamId: string) =>
     request<{ status: string }>("DELETE", `/v1/teams/${teamId}/leave`),
+  lookupByCode: (code: string) =>
+    request<{ id: string; name: string; color: string; member_count: number; city_id: string }>(
+      "GET", `/v1/teams/code/${code.toUpperCase()}`
+    ),
 };
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
@@ -182,6 +186,7 @@ export interface Team {
   total_points: number;
   season_points: number;
   member_count: number;
+  join_code?: string;
 }
 
 export interface TeamDetail extends Team {
@@ -208,6 +213,7 @@ export interface ChatMessage {
 export interface LeaderboardTeam extends Team {
   per_capita_points: number;
   bases_held: number;
+  pts_per_hour: number;
 }
 
 export interface LeaderboardPlayer {
@@ -216,9 +222,11 @@ export interface LeaderboardPlayer {
   season_points: number;
   total_points: number;
   xp: number;
+  team_id: string | null;
   team_name: string | null;
   team_color: string | null;
   bases_held: number;
+  pts_per_hour: number;
 }
 
 export interface Trophy {

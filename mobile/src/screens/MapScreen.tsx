@@ -4,15 +4,18 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View, Text, Pressable, Alert, FlatList, Vibration } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import Constants from "expo-constants";
 import { useGameStore } from "../store/useGameStore";
 import { basesApi, captureApi, playersApi, Base } from "../services/api";
+import { distanceM } from "../utils/geo";
 import { useLocation } from "../hooks/useLocation";
 import { usePushToken } from "../hooks/usePushToken";
 import { supabase } from "../services/supabase";
 import BasePanelSheet from "../components/BasePanelSheet";
 import FtueOverlay from "../components/FtueOverlay";
+import OnboardingModal, { STORAGE_KEY as ONBOARDING_KEY } from "../components/OnboardingModal";
 import TutorialModal from "../components/TutorialModal";
 
 // Mapbox only available in dev builds — lazy require so Expo Go doesn't crash
@@ -25,6 +28,15 @@ try {
 }
 
 const NEUTRAL_COLOR = "#555555";
+const CORRIDOR_RADIUS = 1000;
+
+function distM(a: Base, b: Base): number {
+  return distanceM(a.lat, a.lon, b.lat, b.lon);
+}
+
+function corridorMult(size: number): number {
+  return size >= 4 ? 1.35 : size === 3 ? 1.20 : size === 2 ? 1.10 : 1.0;
+}
 
 export default function MapScreen() {
   const player = useGameStore((s) => s.player);
@@ -38,14 +50,23 @@ export default function MapScreen() {
 
   const [selectedBase, setSelectedBase] = useState<Base | null>(null);
   const [tutorialVisible, setTutorialVisible] = useState(false);
+  const [onboardingVisible, setOnboardingVisible] = useState(false);
   const [risingVisible, setRisingVisible] = useState(false);
   const [risingBases, setRisingBases] = useState<Base[]>([]);
   const [tokenCountdown, setTokenCountdown] = useState("");
   const hasFetchedBases = useRef(false);
   const latRef = useRef(userLat);
   const lonRef = useRef(userLon);
+  const realtimeDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => { latRef.current = userLat; }, [userLat]);
   useEffect(() => { lonRef.current = userLon; }, [userLon]);
+
+  // Show onboarding once — only for new players who haven't seen it yet
+  useEffect(() => {
+    AsyncStorage.getItem(ONBOARDING_KEY).then((val) => {
+      if (!val) setOnboardingVisible(true);
+    });
+  }, []);
 
   useLocation(player?.city_id ?? undefined);
   usePushToken();
@@ -57,11 +78,14 @@ export default function MapScreen() {
     const channel = supabase
       .channel("base_ownership_changes")
       .on("postgres_changes", { event: "*", schema: "public", table: "base_ownership" }, () => {
-        const lat = latRef.current ?? 37.4419;
-        const lon = lonRef.current ?? -122.1430;
-        basesApi.list(cityId, lat, lon)
-          .then((r) => useGameStore.getState().setBases(r.bases))
-          .catch(() => {});
+        if (realtimeDebounce.current) clearTimeout(realtimeDebounce.current);
+        realtimeDebounce.current = setTimeout(() => {
+          const lat = latRef.current ?? 37.4419;
+          const lon = lonRef.current ?? -122.1430;
+          basesApi.list(cityId, lat, lon)
+            .then((r) => useGameStore.getState().setBases(r.bases))
+            .catch(() => {});
+        }, 500);
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
@@ -99,7 +123,7 @@ export default function MapScreen() {
       hasFetchedBases.current = true;
       fetchBases();
     }
-    const interval = setInterval(fetchBases, 30_000);
+    const interval = setInterval(fetchBases, 60_000);
     return () => clearInterval(interval);
   }, []);
 
@@ -109,9 +133,9 @@ export default function MapScreen() {
       const res = await captureApi.start(base.id, userLat, userLon);
       setSelectedBase(null);
       Vibration.vibrate([0, 80, 60, 120]); // success pulse
-      // Advance FTUE from guided capture step to celebration
-      // Read ftueStep from store directly to avoid stale closure
-      if (useGameStore.getState().ftueStep === 3) setFtueStep(4);
+      // Show post-first-capture celebration if not yet completed
+      const currentStep = useGameStore.getState().ftueStep;
+      if (currentStep < 4 && !useGameStore.getState().player?.ftue_completed) setFtueStep(4);
       const bonusMsg = res.points_awarded > 0
         ? `+${res.points_awarded} capture bonus!`
         : "Ownership transferred — bonus already claimed today.";
@@ -146,87 +170,160 @@ export default function MapScreen() {
   }, [userLat, userLon]);
 
   // Count bases belonging to this player (team bases or solo captures)
-  const myBases = player?.team_id
-    ? bases.filter((b) => b.team_id === player.team_id).length
-    : bases.filter((b) => b.captured_by === player?.id).length;
+  const myBases = React.useMemo(
+    () => player?.team_id
+      ? bases.filter((b) => b.team_id === player.team_id).length
+      : bases.filter((b) => b.captured_by === player?.id).length,
+    [bases, player?.team_id, player?.id],
+  );
 
-  // Estimate pts/hr including corridor bonus (mirrors corridor.py BFS logic).
-  // Corridor tiers: 2 bases = +10%, 3 = +20%, 4+ = +35%.
-  const ptsPerHour = (() => {
-    const ownedBases = player?.team_id
-      ? bases.filter((b) => b.team_id === player.team_id)
-      : bases.filter((b) => b.captured_by === player?.id);
-    if (ownedBases.length === 0) return 0;
-
-    const R = 6371000;
-    function distM(a: typeof ownedBases[0], b: typeof ownedBases[0]) {
-      const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-      const dLon = ((b.lon - a.lon) * Math.PI) / 180;
-      const x = Math.sin(dLat / 2) ** 2 +
-        Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-      return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-    }
-
+  // BFS helpers — team corridor map: base_id → {multiplier, component_size}
+  const teamCorridorMap = React.useMemo(() => {
+    if (!player?.team_id) return new Map<string, { mult: number; size: number }>();
+    const teamBases = bases.filter((b) => b.team_id === player.team_id);
     const visited = new Set<string>();
-    let total = 0;
-    for (const base of ownedBases) {
+    const result = new Map<string, { mult: number; size: number }>();
+    for (const base of teamBases) {
       if (visited.has(base.id)) continue;
-      const component = [base];
+      const component: Base[] = [base];
       visited.add(base.id);
-      const queue = [base];
+      const queue: Base[] = [base];
       while (queue.length) {
         const cur = queue.shift()!;
-        for (const other of ownedBases) {
-          if (!visited.has(other.id) && distM(cur, other) <= 500) {
+        for (const other of teamBases) {
+          if (!visited.has(other.id) && distM(cur, other) <= CORRIDOR_RADIUS) {
             visited.add(other.id);
             component.push(other);
             queue.push(other);
           }
         }
       }
-      const mult = component.length >= 4 ? 1.35 : component.length === 3 ? 1.20 : component.length === 2 ? 1.10 : 1.0;
-      total += component.length * mult;
+      const mult = corridorMult(component.length);
+      for (const b of component) result.set(b.id, { mult, size: component.length });
     }
-    return Math.round(total * 10) / 10;
-  })();
+    return result;
+  }, [bases, player?.team_id]);
 
-  // Corridor edges: pairs of owned bases within 500m of each other (same owner/team).
-  // Used to draw connecting lines on the map.
-  const corridorEdges = React.useMemo(() => {
-    const owned = player?.team_id
-      ? bases.filter((b) => b.team_id === player.team_id)
-      : bases.filter((b) => b.captured_by === player?.id);
-
-    const edges: [typeof owned[0], typeof owned[0]][] = [];
-    const R = 6371000;
-
-    for (let i = 0; i < owned.length; i++) {
-      for (let j = i + 1; j < owned.length; j++) {
-        const a = owned[i], bx = owned[j];
-        const dLat = ((bx.lat - a.lat) * Math.PI) / 180;
-        const dLon = ((bx.lon - a.lon) * Math.PI) / 180;
-        const x = Math.sin(dLat / 2) ** 2 +
-          Math.cos((a.lat * Math.PI) / 180) * Math.cos((bx.lat * Math.PI) / 180) *
-          Math.sin(dLon / 2) ** 2;
-        const dist = R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-        if (dist <= 500) edges.push([a, bx]);
+  // All-teams corridor map: base_id → {mult, size, color} — used for map visuals (all teams visible)
+  const allTeamsCorridorMap = React.useMemo(() => {
+    const result = new Map<string, { mult: number; size: number; color: string }>();
+    const byTeam = new Map<string, Base[]>();
+    for (const b of bases) {
+      if (!b.team_id) continue;
+      const arr = byTeam.get(b.team_id) ?? [];
+      arr.push(b);
+      byTeam.set(b.team_id, arr);
+    }
+    for (const [, teamBases] of byTeam) {
+      const visited = new Set<string>();
+      for (const base of teamBases) {
+        if (visited.has(base.id)) continue;
+        const component: Base[] = [base];
+        visited.add(base.id);
+        const queue: Base[] = [base];
+        while (queue.length) {
+          const cur = queue.shift()!;
+          for (const other of teamBases) {
+            if (!visited.has(other.id) && distM(cur, other) <= CORRIDOR_RADIUS) {
+              visited.add(other.id);
+              component.push(other);
+              queue.push(other);
+            }
+          }
+        }
+        const mult = corridorMult(component.length);
+        const color = component[0].team_color ?? "#4CAF50";
+        for (const b of component) result.set(b.id, { mult, size: component.length, color });
       }
     }
-    return edges;
-  }, [bases, player?.team_id, player?.id]);
+    return result;
+  }, [bases]);
 
-  const geoJsonCorridors = React.useMemo(() => ({
-    type: "FeatureCollection" as const,
-    features: corridorEdges.map(([a, bx], i) => ({
-      type: "Feature" as const,
-      id: `corridor-${i}`,
-      geometry: {
-        type: "LineString" as const,
-        coordinates: [[a.lon, a.lat], [bx.lon, bx.lat]],
-      },
-      properties: { color: a.team_color ?? "#4CAF50" },
-    })),
-  }), [corridorEdges]);
+  // Individual pts/hr: own bases × team corridor multiplier (solo = own BFS)
+  const ptsPerHour = React.useMemo(() => {
+    if (!player) return 0;
+    const playerBases = bases.filter((b) => b.captured_by === player.id);
+    if (playerBases.length === 0) return 0;
+
+    if (player.team_id) {
+      const total = playerBases.reduce((sum, b) => sum + (teamCorridorMap.get(b.id)?.mult ?? 1.0), 0);
+      return Math.round(total * 10) / 10;
+    }
+
+    // Solo BFS
+    const visited = new Set<string>();
+    let total = 0;
+    for (const base of playerBases) {
+      if (visited.has(base.id)) continue;
+      const component: Base[] = [base];
+      visited.add(base.id);
+      const queue: Base[] = [base];
+      while (queue.length) {
+        const cur = queue.shift()!;
+        for (const other of playerBases) {
+          if (!visited.has(other.id) && distM(cur, other) <= CORRIDOR_RADIUS) {
+            visited.add(other.id);
+            component.push(other);
+            queue.push(other);
+          }
+        }
+      }
+      total += component.length * corridorMult(component.length);
+    }
+    return Math.round(total * 10) / 10;
+  }, [bases, player, teamCorridorMap]);
+
+  // Corridor GeoJSON: edges between all connected team bases — every team's corridors visible.
+  // Solo player corridors (own bases, no team) also drawn so solo players see their own connections.
+  const geoJsonCorridors = React.useMemo(() => {
+    const features: any[] = [];
+
+    // Team corridors — all teams
+    const byTeam = new Map<string, Base[]>();
+    for (const b of bases) {
+      if (!b.team_id) continue;
+      const arr = byTeam.get(b.team_id) ?? [];
+      arr.push(b);
+      byTeam.set(b.team_id, arr);
+    }
+    for (const [, teamBases] of byTeam) {
+      for (let i = 0; i < teamBases.length; i++) {
+        for (let j = i + 1; j < teamBases.length; j++) {
+          const a = teamBases[i], bx = teamBases[j];
+          if (distM(a, bx) <= CORRIDOR_RADIUS) {
+            const size = allTeamsCorridorMap.get(a.id)?.size ?? 2;
+            features.push({
+              type: "Feature",
+              id: `corridor-${a.id}-${bx.id}`,
+              geometry: { type: "LineString", coordinates: [[a.lon, a.lat], [bx.lon, bx.lat]] },
+              properties: { color: a.team_color ?? "#4CAF50", component_size: size },
+            });
+          }
+        }
+      }
+    }
+
+    // Solo player corridors — only for the current player (no team)
+    if (!player?.team_id && player?.id) {
+      const solo = bases.filter((b) => b.captured_by === player.id);
+      for (let i = 0; i < solo.length; i++) {
+        for (let j = i + 1; j < solo.length; j++) {
+          const a = solo[i], bx = solo[j];
+          if (distM(a, bx) <= CORRIDOR_RADIUS) {
+            const size = teamCorridorMap.get(a.id)?.size ?? 2;
+            features.push({
+              type: "Feature",
+              id: `corridor-solo-${i}-${j}`,
+              geometry: { type: "LineString", coordinates: [[a.lon, a.lat], [bx.lon, bx.lat]] },
+              properties: { color: "#4CAF50", component_size: size },
+            });
+          }
+        }
+      }
+    }
+
+    return { type: "FeatureCollection" as const, features };
+  }, [bases, player?.team_id, player?.id, allTeamsCorridorMap, teamCorridorMap]);
 
   const hudTokens = (
     <View style={styles.hud}>
@@ -266,10 +363,13 @@ export default function MapScreen() {
   );
 
   const handleOpenRising = () => {
-    if (!userLat || !userLon || !player?.city_id) return;
-    basesApi.rising(player.city_id, userLat, userLon)
-      .then((r) => { setRisingBases(r.bases); setRisingVisible(true); })
-      .catch((e: any) => Alert.alert("Failed to load targets", e?.message ?? "Try again"));
+    // Filter from already-loaded bases in store — no network call needed
+    const rising = bases
+      .filter((b) => !b.captured_by)
+      .sort((a, b) => (b.capture_bonus_pts ?? 0) - (a.capture_bonus_pts ?? 0))
+      .slice(0, 10);
+    setRisingBases(rising);
+    setRisingVisible(true);
   };
 
   const risingButton = (
@@ -360,6 +460,7 @@ export default function MapScreen() {
             playerLon={userLon}
             playerTeamId={player?.team_id ?? null}
             playerId={player?.id ?? null}
+            corridorMult={selectedBase ? (allTeamsCorridorMap.get(selectedBase.id)?.mult ?? 1.0) : 1.0}
           />
         )}
         <View style={styles.devBanner}>
@@ -370,12 +471,18 @@ export default function MapScreen() {
         {risingButton}
         {risingSheet}
         <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
+        <OnboardingModal visible={onboardingVisible} onDone={() => setOnboardingVisible(false)} />
       </View>
     );
   }
 
   // ── Full Mapbox map (dev build) ──────────────────────────────────────────
-  const geoJsonBases = {
+  const corridorBaseIds = React.useMemo(
+    () => new Set(Array.from(allTeamsCorridorMap.keys())),
+    [allTeamsCorridorMap],
+  );
+
+  const geoJsonBases = React.useMemo(() => ({
     type: "FeatureCollection" as const,
     features: bases.map((b) => ({
       type: "Feature" as const,
@@ -386,9 +493,11 @@ export default function MapScreen() {
         name: b.name,
         color: b.team_color ?? NEUTRAL_COLOR,
         is_stronghold: b.is_stronghold,
+        in_corridor: corridorBaseIds.has(b.id),
+        corridor_size: allTeamsCorridorMap.get(b.id)?.size ?? 0,
       },
     })),
-  };
+  }), [bases, corridorBaseIds, allTeamsCorridorMap]);
 
   return (
     <View style={styles.container}>
@@ -406,25 +515,27 @@ export default function MapScreen() {
         />
         <MapboxGL.UserLocation visible animated />
 
-        {/* Corridor connection lines — rendered below base circles */}
+        {/* Corridor connection lines — rendered below base circles.
+            Width and glow scale with component_size: ×1.1 thin, ×1.2 medium, ×1.35 thick. */}
         <MapboxGL.ShapeSource id="corridors-source" shape={geoJsonCorridors}>
+          {/* Outer glow — wider, low opacity, same team color */}
           <MapboxGL.LineLayer
             id="corridors-glow"
             style={{
               lineColor: ["get", "color"],
-              lineWidth: 6,
-              lineOpacity: 0.15,
+              lineWidth: ["case", [">=", ["get", "component_size"], 4], 20, ["==", ["get", "component_size"], 3], 14, 9],
+              lineOpacity: ["case", [">=", ["get", "component_size"], 4], 0.25, ["==", ["get", "component_size"], 3], 0.2, 0.14],
               lineCap: "round",
             }}
           />
+          {/* Core line — solid, thicker for stronger corridors */}
           <MapboxGL.LineLayer
             id="corridors-line"
             style={{
               lineColor: ["get", "color"],
-              lineWidth: 2,
-              lineOpacity: 0.6,
+              lineWidth: ["case", [">=", ["get", "component_size"], 4], 4, ["==", ["get", "component_size"], 3], 3, 2],
+              lineOpacity: ["case", [">=", ["get", "component_size"], 4], 1.0, ["==", ["get", "component_size"], 3], 0.9, 0.75],
               lineCap: "round",
-              lineDasharray: [4, 3],
             }}
           />
         </MapboxGL.ShapeSource>
@@ -443,15 +554,32 @@ export default function MapScreen() {
           <MapboxGL.CircleLayer
             id="bases-stronghold-ring"
             filter={["==", ["get", "is_stronghold"], true]}
-            style={{ circleRadius: 28, circleColor: "#FFD700", circleOpacity: 0.3 }}
+            style={{
+              circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 4, 13, 14, 15, 22, 17, 28],
+              circleColor: "#FFD700",
+              circleOpacity: 0.3,
+            }}
+          />
+          {/* Corridor membership ring — color/size matches corridor tier */}
+          <MapboxGL.CircleLayer
+            id="bases-corridor-ring"
+            filter={["==", ["get", "in_corridor"], true]}
+            style={{
+              circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 3, 13, 13, 15, 20, 17, 26],
+              circleColor: ["case", [">=", ["get", "corridor_size"], 4], "#FFD700", ["==", ["get", "corridor_size"], 3], "#FF9800", "#FFFFFF"],
+              circleOpacity: ["case", [">=", ["get", "corridor_size"], 4], 0.25, ["==", ["get", "corridor_size"], 3], 0.2, 0.15],
+              circleStrokeWidth: ["interpolate", ["linear"], ["zoom"], 10, 0.5, 14, 1.5, 16, 2],
+              circleStrokeColor: ["case", [">=", ["get", "corridor_size"], 4], "#FFD700", ["==", ["get", "corridor_size"], 3], "#FF9800", "#FFFFFF"],
+              circleStrokeOpacity: ["case", [">=", ["get", "corridor_size"], 4], 0.8, ["==", ["get", "corridor_size"], 3], 0.7, 0.5],
+            }}
           />
           <MapboxGL.CircleLayer
             id="bases-fill"
             style={{
-              circleRadius: 20,
+              circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 2, 13, 10, 15, 16, 17, 20],
               circleColor: ["get", "color"],
               circleOpacity: 0.85,
-              circleStrokeWidth: 2,
+              circleStrokeWidth: ["interpolate", ["linear"], ["zoom"], 10, 0.5, 14, 1.5, 16, 2],
               circleStrokeColor: "#FFFFFF",
               circleStrokeOpacity: 0.4,
             }}
@@ -473,12 +601,11 @@ export default function MapScreen() {
           playerId={player?.id ?? null}
         />
       )}
-      {!player?.ftue_completed && ftueStep < 5 && (
-        <FtueOverlay bases={bases} userLat={userLat} userLon={userLon} />
-      )}
+      {!player?.ftue_completed && ftueStep < 5 && <FtueOverlay />}
       {anonBanner}
       {tutorialButton}
       <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
+      <OnboardingModal visible={onboardingVisible} onDone={() => setOnboardingVisible(false)} />
     </View>
   );
 }

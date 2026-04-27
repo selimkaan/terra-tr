@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef } from "react";
 import * as Location from "expo-location";
+import { RealtimeChannel } from "@supabase/supabase-js";
 import { useGameStore } from "../store/useGameStore";
 import { supabase } from "../services/supabase";
 
@@ -17,6 +18,27 @@ export function useLocation(cityId: string | undefined) {
   const player = useGameStore((s) => s.player);
   const team = useGameStore((s) => s.team);
   const lastBroadcast = useRef(0);
+  const squadChannel = useRef<RealtimeChannel | null>(null);
+  // Ref so the location callback always reads the latest player without re-subscribing
+  const playerRef = useRef(player);
+  useEffect(() => { playerRef.current = player; }, [player]);
+
+  // Subscribe to squad presence channel when team changes.
+  // Stored in a ref so the location callback can track without re-subscribing each call.
+  useEffect(() => {
+    if (!team?.id) {
+      squadChannel.current = null;
+      return;
+    }
+    const ch = supabase.channel(`squad:${team.id}`);
+    ch.subscribe((status) => {
+      if (status === "SUBSCRIBED") squadChannel.current = ch;
+    });
+    return () => {
+      squadChannel.current = null;
+      supabase.removeChannel(ch);
+    };
+  }, [team?.id]);
 
   useEffect(() => {
     let sub: Location.LocationSubscription | null = null;
@@ -37,13 +59,13 @@ export function useLocation(cityId: string | undefined) {
 
           setUserLocation(latitude, longitude);
 
-          // Broadcast to squad channel (throttled)
+          // Broadcast to squad channel (throttled, only if already subscribed)
           const now = Date.now();
-          if (now - lastBroadcast.current > BROADCAST_INTERVAL_MS && team?.id) {
+          if (now - lastBroadcast.current > BROADCAST_INTERVAL_MS && squadChannel.current) {
             lastBroadcast.current = now;
-            supabase.channel(`squad:${team.id}`).track({
-              player_id: player?.id,
-              username: player?.username,
+            squadChannel.current.track({
+              player_id: playerRef.current?.id,
+              username: playerRef.current?.username,
               lat: latitude,
               lon: longitude,
             });
@@ -55,5 +77,5 @@ export function useLocation(cityId: string | undefined) {
     return () => {
       sub?.remove();
     };
-  }, [team?.id, player?.id]);
+  }, [player?.id]);
 }

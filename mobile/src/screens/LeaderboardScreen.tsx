@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator
 } from "react-native";
@@ -17,25 +17,42 @@ export default function LeaderboardScreen() {
   const [players, setPlayers] = useState<LeaderboardPlayer[]>([]);
   const [loading, setLoading] = useState(false);
 
+  // Use a ref for lat/lon so GPS jitter doesn't re-trigger fetches.
+  // District scope (5km) doesn't change as the player walks around.
+  const coordsRef = useRef({ lat: userLat, lon: userLon });
+  useEffect(() => { coordsRef.current = { lat: userLat, lon: userLon }; }, [userLat, userLon]);
+
+  const CACHE_TTL = 60_000;
+  const cache = useRef<{
+    teams: { data: LeaderboardTeam[]; ts: number } | null;
+    players: { data: LeaderboardPlayer[]; ts: number } | null;
+  }>({ teams: null, players: null });
+
   useEffect(() => {
-    if (!player?.city_id || !userLat || !userLon) return;
-    setLoading(true);
+    const { lat, lon } = coordsRef.current;
+    if (!player?.city_id || !lat || !lon) return;
 
     if (tab === "teams") {
-      leaderboardApi.teams(player.city_id, userLat, userLon)
-        .then((r) => setTeams(r.teams))
+      const cached = cache.current.teams;
+      if (cached && Date.now() - cached.ts < CACHE_TTL) { setTeams(cached.data); return; }
+      setLoading(true);
+      leaderboardApi.teams(player.city_id, lat, lon)
+        .then((r) => { cache.current.teams = { data: r.teams, ts: Date.now() }; setTeams(r.teams); })
         .finally(() => setLoading(false));
     } else {
-      leaderboardApi.players(player.city_id, userLat, userLon)
-        .then((r) => setPlayers(r.players))
+      const cached = cache.current.players;
+      if (cached && Date.now() - cached.ts < CACHE_TTL) { setPlayers(cached.data); return; }
+      setLoading(true);
+      leaderboardApi.players(player.city_id, lat, lon)
+        .then((r) => { cache.current.players = { data: r.players, ts: Date.now() }; setPlayers(r.players); })
         .finally(() => setLoading(false));
     }
-  }, [tab, player?.city_id, userLat, userLon]);
+  }, [tab, player?.city_id]);
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>District Standings</Text>
-      <Text style={styles.subtitle}>5km around you · Season points</Text>
+      <Text style={styles.subtitle}>Season points</Text>
 
       <View style={styles.tabs}>
         {(["teams", "players"] as Tab[]).map((t) => (
@@ -67,7 +84,10 @@ export default function LeaderboardScreen() {
                   {item.member_count} members · {item.bases_held} bases
                 </Text>
               </View>
-              <Text style={styles.pts}>{item.season_points.toLocaleString()}</Text>
+              <View style={styles.scoreCol}>
+                <Text style={styles.pts}>{item.season_points.toLocaleString()}</Text>
+                <Text style={styles.pph}>{item.pts_per_hour ?? 0} pts/hr</Text>
+              </View>
             </View>
           )}
           ListEmptyComponent={<Text style={styles.empty}>No teams in your district yet</Text>}
@@ -88,7 +108,10 @@ export default function LeaderboardScreen() {
                   ) : null}
                 </Text>
               </View>
-              <Text style={styles.pts}>{item.season_points.toLocaleString()}</Text>
+              <View style={styles.scoreCol}>
+                <Text style={styles.pts}>{item.season_points.toLocaleString()}</Text>
+                <Text style={styles.pph}>{item.pts_per_hour ?? 0} pts/hr</Text>
+              </View>
             </View>
           )}
           ListEmptyComponent={<Text style={styles.empty}>No players found</Text>}
@@ -125,6 +148,8 @@ const styles = StyleSheet.create({
   info: { flex: 1 },
   name: { color: "#FFF", fontSize: 16, fontWeight: "600" },
   meta: { color: "#888", fontSize: 13, marginTop: 2 },
+  scoreCol: { alignItems: "flex-end" },
   pts: { color: "#4CAF50", fontSize: 16, fontWeight: "700" },
+  pph: { color: "#555", fontSize: 11, marginTop: 2 },
   empty: { color: "#555", textAlign: "center", marginTop: 48, fontSize: 15 },
 });

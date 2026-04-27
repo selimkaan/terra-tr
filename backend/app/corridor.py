@@ -1,7 +1,7 @@
 """
 Corridor bonus computation.
 A corridor is a set of bases all owned by the same team,
-where each base is within 500m of at least one other base in the set.
+where each base is within 1000m of at least one other base in the set.
 BFS/DFS to find connected components among team-owned bases.
 
 Bonus tiers (matching §12 of design decisions):
@@ -12,7 +12,7 @@ Bonus tiers (matching §12 of design decisions):
 from haversine import haversine, Unit
 
 
-CORRIDOR_RADIUS_M = 500
+CORRIDOR_RADIUS_M = 1000
 
 
 def find_corridors(bases: list[dict]) -> list[list[dict]]:
