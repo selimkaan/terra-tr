@@ -11,11 +11,12 @@ import { useGameStore } from "../store/useGameStore";
 import { basesApi, captureApi, playersApi, Base } from "../services/api";
 import { distanceM } from "../utils/geo";
 import { useLocation } from "../hooks/useLocation";
+import { useAutoCapture } from "../hooks/useAutoCapture";
 import { usePushToken } from "../hooks/usePushToken";
 import { supabase } from "../services/supabase";
 import BasePanelSheet from "../components/BasePanelSheet";
 import FtueOverlay from "../components/FtueOverlay";
-import OnboardingModal, { STORAGE_KEY as ONBOARDING_KEY } from "../components/OnboardingModal";
+const EXPLAINER_SEEN_KEY = "terra_explainer_seen";
 import TutorialModal from "../components/TutorialModal";
 
 // Mapbox only available in dev builds — lazy require so Expo Go doesn't crash
@@ -50,7 +51,6 @@ export default function MapScreen() {
 
   const [selectedBase, setSelectedBase] = useState<Base | null>(null);
   const [tutorialVisible, setTutorialVisible] = useState(false);
-  const [onboardingVisible, setOnboardingVisible] = useState(false);
   const [risingVisible, setRisingVisible] = useState(false);
   const [risingBases, setRisingBases] = useState<Base[]>([]);
   const [tokenCountdown, setTokenCountdown] = useState("");
@@ -61,14 +61,15 @@ export default function MapScreen() {
   useEffect(() => { latRef.current = userLat; }, [userLat]);
   useEffect(() => { lonRef.current = userLon; }, [userLon]);
 
-  // Show onboarding once — only for new players who haven't seen it yet
+  // Show explainer once on first launch
   useEffect(() => {
-    AsyncStorage.getItem(ONBOARDING_KEY).then((val) => {
-      if (!val) setOnboardingVisible(true);
+    AsyncStorage.getItem(EXPLAINER_SEEN_KEY).then((val) => {
+      if (!val) router.push("/explainer");
     });
   }, []);
 
   useLocation(player?.city_id ?? undefined);
+  useAutoCapture();
   usePushToken();
 
   const cityId = player?.city_id ?? "palo-alto-ca";
@@ -561,7 +562,6 @@ export default function MapScreen() {
         {risingButton}
         {risingSheet}
         <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
-        <OnboardingModal visible={onboardingVisible} onDone={() => setOnboardingVisible(false)} />
       </View>
     );
   }
@@ -726,7 +726,6 @@ export default function MapScreen() {
       {anonBanner}
       {tutorialButton}
       <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
-      <OnboardingModal visible={onboardingVisible} onDone={() => setOnboardingVisible(false)} />
     </View>
   );
 }

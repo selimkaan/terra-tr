@@ -35,3 +35,4 @@ production/session-logs/
 .idea/
 .vscode/
 *.swp
+supabase/supabase/

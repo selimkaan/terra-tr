@@ -21,6 +21,10 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { router } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+export const EXPLAINER_SEEN_KEY = "terra_explainer_seen";
 import {
   Animated,
   Dimensions,
@@ -770,11 +774,14 @@ export default function ExplainerScreen() {
 
   if (done) {
     return (
-      <View style={[s.root, { justifyContent: "center", alignItems: "center", gap: 24 }]}>
+      <View style={[s.root, { justifyContent: "center", alignItems: "center", gap: 16 }]}>
         <Text style={s.logo}>TERRA</Text>
         <Text style={[s.tagline, { marginTop: 0 }]}>That's the game.</Text>
-        <Pressable style={s.restartBtn} onPress={restart}>
-          <Text style={s.restartText}>▶  Watch again</Text>
+        <Pressable style={s.backBtn} onPress={() => { AsyncStorage.setItem(EXPLAINER_SEEN_KEY, "1"); router.back(); }}>
+          <Text style={s.backBtnText}>Back to Game</Text>
+        </Pressable>
+        <Pressable onPress={restart}>
+          <Text style={s.watchAgainText}>▶  Watch again</Text>
         </Pressable>
       </View>
     );
@@ -993,5 +1000,21 @@ const s = StyleSheet.create({
     color: "#000",
     fontSize: 16,
     fontWeight: "800",
+  },
+  backBtn: {
+    backgroundColor: C.green,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 40,
+  },
+  backBtnText: {
+    color: "#000",
+    fontSize: 16,
+    fontWeight: "800",
+  },
+  watchAgainText: {
+    color: "#888",
+    fontSize: 14,
+    fontWeight: "600",
   },
 });

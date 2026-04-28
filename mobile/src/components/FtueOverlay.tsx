@@ -1,7 +1,6 @@
 /**
  * FTUE (First Time User Experience) overlay.
  * Only handles step 4: post-first-capture celebration + account creation.
- * The onboarding tutorial (slides 1-3) is now in OnboardingModal.
  */
 import React, { useState } from "react";
 import { View, Text, StyleSheet, Pressable, TextInput } from "react-native";

@@ -21,9 +21,7 @@ export default {
           "Terra uses your location to detect nearby bases and track movement during captures.",
         NSLocationWhenInUseUsageDescription:
           "Terra uses your location to show nearby bases on the map.",
-        NSMotionUsageDescription:
-          "Terra uses motion data to verify you're walking during capture challenges.",
-        UIBackgroundModes: ["location", "fetch"],
+UIBackgroundModes: ["location", "fetch"],
         ITSAppUsesNonExemptEncryption: false,
       },
     },
@@ -37,8 +35,7 @@ export default {
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
-        "ACTIVITY_RECOGNITION",
-        "RECEIVE_BOOT_COMPLETED",
+"RECEIVE_BOOT_COMPLETED",
         "VIBRATE",
       ],
     },

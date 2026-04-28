@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert } from "react-native";
+import { router } from "expo-router";
 import { playersApi, PlayerStats } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
 
@@ -147,6 +148,11 @@ export default function ProfileScreen() {
         ))}
       </View>
 
+      {/* How to play */}
+      <Pressable style={styles.explainerBtn} onPress={() => router.push("/explainer")}>
+        <Text style={styles.explainerBtnText}>How to play</Text>
+      </Pressable>
+
       {/* Trophies */}
       {stats.trophies.length > 0 && (
         <>
@@ -222,4 +228,14 @@ const styles = StyleSheet.create({
   trophyIcon: { fontSize: 28 },
   trophyName: { color: "#FFF", fontSize: 15, fontWeight: "600" },
   trophyDate: { color: "#888", fontSize: 12, marginTop: 2 },
+  explainerBtn: {
+    backgroundColor: "#1A1A1A",
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 16,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#2A2A2A",
+  },
+  explainerBtnText: { color: "#4CAF50", fontSize: 15, fontWeight: "700" },
 });

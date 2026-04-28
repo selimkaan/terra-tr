@@ -76,9 +76,7 @@ Map screen
   → GET /v1/bases?city_id=palo-alto-ca&lat=...&lon=...
   → Mapbox dark map with colored base circles
   → Tap base → BasePanelSheet
-  → Capture → POST /v1/capture/start
-             → heartbeat every 5s (accelerometer confirms walking)
-             → POST /v1/capture/complete when 3min walked
+  → Capture → POST /v1/capture/start (instant — returns success immediately)
 
 Points
   → pg_cron hourly tick: 1pt per held base + corridor bonus

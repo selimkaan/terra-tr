@@ -10,7 +10,6 @@ _Status: Awaiting review_
 **Mobile: React Native (Expo)**
 - Same stack as walkie-journalie — shared knowledge, proven GPS/sensor setup
 - Expo Location: background tracking with geofencing (base radius triggers)
-- Expo Sensors: accelerometer for capture challenge movement detection
 - Expo Notifications: squad alert push system
 - EAS Build: cross-platform iOS + Android
 
@@ -72,17 +71,16 @@ Parks and named pedestrian streets are the primary base types. They force player
 
 ## 4. GPS Anti-Spoofing Strategy
 
-**Core insight:** The 3-minute capture challenge already requires real accelerometer movement at the GPS coordinate. Spoofing GPS alone is not enough — you must also fake sensor data in sync. This is harder than Pokémon GO by design. Build layered detection on top of it.
+**Core insight:** Capture is instant on proximity — spoofing must fake GPS placement within 30m. Build layered detection to catch this.
 
 ### Detection Layers
 
 | Layer | Method | What it catches |
 |-------|--------|----------------|
 | Device | Android `isMockLocationEnabled`; iOS jailbreak heuristics | Obvious spoof apps on unmodified devices |
-| Speed gate | Flag if GPS moves >15 km/h between readings during a walk session | Teleporting between bases |
-| Sensor correlation | During capture challenge, accelerometer magnitude must match assigned challenge type (circuits vs. hold vs. jump). Log deviation score. | Sitting still while GPS claims presence at base |
+| Speed gate | Flag if GPS moves >15 km/h between captures | Teleporting between bases |
 | Timing consistency | Compare GPS timestamp vs. device clock vs. server-received timestamp | Replay attacks and injection tools |
-| Trajectory plausibility | Post-session: check GPS path for impossible pivots or straight-line teleport segments | Spoofers who passed real-time checks |
+| Trajectory plausibility | Post-capture: check GPS path for impossible pivots or straight-line teleport segments | Spoofers who passed real-time checks |
 | Community | "Report suspected spoof" button at a base — 3 independent reports in 24h triggers human review | Persistent spoofers who pass technical checks |
 
 ### Enforcement Policy
@@ -311,7 +309,7 @@ A weekly leaderboard showing the **top 5 teams in your district** by points earn
 All bases start **neutral**. There are no faction home bases. Any team can capture any base from the start.
 
 - The map at launch is entirely neutral (grey)
-- Teams capture bases by physical presence + 3-min challenge
+- Teams capture bases by physical presence — be within 30m and tap
 - Whatever your team currently holds = your territory
 
 **Why:** Pre-assigned home bases create artificial advantage. With user-created neighborhood teams, geography already determines which bases each team will naturally contest — teams near a base can defend it fastest. No rules needed to enforce this.
@@ -388,17 +386,15 @@ Both visible to all players in the district. Two different things to compete for
 
 ---
 
-## 13. Capture Challenge — Walking Only
+## 13. Capture — Instant on Proximity
 
-The capture challenge is **physical presence + sustained movement** for 3 minutes. No circuits, no holds, no jump sequences.
+Capture is **instant** — no timer, no movement requirement.
 
-- Player must stay within 30m of the base GPS pin
-- Accelerometer confirms they are moving — not sitting still
-- Walking pace or above counts; standing still pauses the timer
-- Timer resumes automatically when movement resumes — no penalty for brief pauses
-- Challenge completes when 3 cumulative minutes of movement are logged within the radius
+- Player must be within 30m of the base GPS pin
+- Tap the capture button (or auto-capture fires if premium)
+- Capture completes immediately if all rules pass (window, token, ownership, fortification)
 
-**Why walking only:** Simple to understand in one sentence. No instructions needed. Works for all fitness levels. Capture challenge communicates the health mechanic without requiring players to understand it.
+**Why instant:** Removes friction entirely. The health mechanic comes from walking to the location, not from a timer once you're there.
 
 ---
 
@@ -487,7 +483,7 @@ Single guided moment. No tutorial walls.
    The nearest neutral base is highlighted with a soft pulsing ring. A directional arrow points toward it (disappears once player is within 100m). No forced navigation — player walks there naturally.
 
 3. **Capture moment**
-   Player enters 30m radius. Capture starts automatically. Brief overlay: *"You're capturing this base. Keep moving for 3 minutes."* Progress ring visible. No interruptions.
+   Player enters 30m radius. A tap prompt appears: *"Capture this base?"* One tap — base flips instantly.
 
 4. **Completion**
    Base flips to team color. Points awarded. Single celebratory moment — base pulses, +80pts floats up. One final tooltip: *"This base now earns your team points every hour. Come back tomorrow to defend it."*
