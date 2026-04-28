@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import bases, capture, teams, chat, leaderboard, players, friends, admin
+from app.routers import bases, capture, teams, chat, leaderboard, players, friends, admin, visit
 
 app = FastAPI(
     title="Terra API",
@@ -24,6 +24,7 @@ app.include_router(teams.router,       prefix="/v1/teams",       tags=["teams"])
 app.include_router(chat.router,        prefix="/v1/chat",        tags=["chat"])
 app.include_router(leaderboard.router, prefix="/v1/leaderboard", tags=["leaderboard"])
 app.include_router(friends.router,     prefix="/v1/friends",     tags=["friends"])
+app.include_router(visit.router,       prefix="/v1/visit",       tags=["visit"])
 app.include_router(admin.router,       prefix="/v1/admin",       tags=["admin"])
 
 

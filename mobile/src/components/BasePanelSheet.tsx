@@ -13,10 +13,13 @@ interface Props {
   onClose: () => void;
   onCapture: () => void;
   onFortify: () => void;
+  onVisit: () => void;
   playerLat: number | null;
   playerLon: number | null;
   playerTeamId: string | null;
   playerId: string | null;
+  isPremium?: boolean;
+  isVisiting?: boolean;
   corridorMult?: number; // current corridor multiplier for this base (default 1.0)
 }
 
@@ -33,10 +36,13 @@ export default function BasePanelSheet({
   onClose,
   onCapture,
   onFortify,
+  onVisit,
   playerLat,
   playerLon,
   playerTeamId,
   playerId,
+  isPremium = false,
+  isVisiting = false,
   corridorMult = 1.0,
 }: Props) {
   const distM = useMemo(() => {
@@ -57,9 +63,17 @@ export default function BasePanelSheet({
   const isMyCapture = playerId !== null && base.captured_by === playerId;
 
   const isFortified = base.fortified_until === today;
-  const bonusClaimed = base.bonus_claimed_date === today;
-  const captureBonusPts = base.capture_bonus_pts ?? 50;
-  const holdingPtsPerHr = corridorMult > 1.0 ? corridorMult.toFixed(2).replace(/\.?0+$/, "") : "1";
+  const CAPTURE_BONUS_PTS = 50;
+  const HOLD_PTS_BASE = 2; // base pts per hour for holding
+
+  // What an attacker would earn after capturing (consecutive_days resets to 0)
+  const holdingPtsPerHr = Math.round(HOLD_PTS_BASE * corridorMult);
+
+  // What the current holder actually earns this hour (includes days bonus)
+  const holderPtsPerHr = holdingPtsPerHr + base.consecutive_days;
+
+  // A base is "visitable" when you cannot capture it but can earn visit pts
+  const isVisitable = isOwned || base.fortified_until === today || capturedToday;
 
   // Same-day fortification: a base captured today is auto-fortified until midnight — cannot be recaptured
   const capturedToday = base.captured_at ? base.captured_at.slice(0, 10) === today : false;
@@ -104,6 +118,11 @@ export default function BasePanelSheet({
           <Text style={styles.fortifiedTag}>🔒 Fortified</Text>
         )}
       </View>
+      {base.captured_by && (
+        <Text style={styles.holderEarnings}>
+          Current holder: +{holderPtsPerHr} pts/hr (+1/hr per day fortified)
+        </Text>
+      )}
 
       {/* Distance — plain text */}
       {distM !== null && !inRange && (
@@ -118,29 +137,37 @@ export default function BasePanelSheet({
         {!isOwned ? (
           <>
             <View style={styles.pointsBox}>
-              {bonusClaimed ? (
-                <>
-                  <Text style={[styles.pointsVal, styles.pointsMuted]}>—</Text>
-                  <Text style={styles.pointsLabel}>bonus claimed today</Text>
-                </>
-              ) : (
-                <>
-                  <Text style={styles.pointsVal}>+{captureBonusPts}</Text>
-                  <Text style={styles.pointsLabel}>capture bonus</Text>
-                </>
-              )}
+              <Text style={styles.pointsVal}>+{CAPTURE_BONUS_PTS}</Text>
+              <Text style={styles.pointsLabel}>capture bonus</Text>
             </View>
             <View style={styles.pointsDivider} />
             <View style={styles.pointsBox}>
               <Text style={styles.pointsVal}>+{holdingPtsPerHr}</Text>
-              <Text style={styles.pointsLabel}>pts / hr holding</Text>
+              <Text style={styles.pointsLabel}>pts / hr if captured</Text>
             </View>
+            {(capturedToday || isFortified) && (
+              <>
+                <View style={styles.pointsDivider} />
+                <View style={styles.pointsBox}>
+                  <Text style={styles.pointsVal}>+1</Text>
+                  <Text style={styles.pointsLabel}>pts / hr visiting</Text>
+                </View>
+              </>
+            )}
           </>
         ) : (
           <>
             <View style={styles.pointsBox}>
-              <Text style={[styles.pointsVal, styles.pointsGreen]}>+{holdingPtsPerHr}</Text>
-              <Text style={styles.pointsLabel}>pts / hr (yours)</Text>
+              <Text style={[styles.pointsVal, styles.pointsGreen]}>+{holderPtsPerHr}</Text>
+              <Text style={styles.pointsLabel}>pts / hr (holding)</Text>
+              {base.consecutive_days > 0 && (
+                <Text style={styles.pointsDaysNote}>+{base.consecutive_days} from {base.consecutive_days}d fortified</Text>
+              )}
+            </View>
+            <View style={styles.pointsDivider} />
+            <View style={styles.pointsBox}>
+              <Text style={[styles.pointsVal, styles.pointsGreen]}>+1</Text>
+              <Text style={styles.pointsLabel}>pts / hr (visiting)</Text>
             </View>
             <View style={styles.pointsDivider} />
             <View style={styles.pointsBox}>
@@ -151,7 +178,7 @@ export default function BasePanelSheet({
                 </>
               ) : (
                 <>
-                  <Text style={styles.pointsVal}>{captureBonusPts}</Text>
+                  <Text style={styles.pointsVal}>{CAPTURE_BONUS_PTS}</Text>
                   <Text style={styles.pointsLabel}>attacker earns</Text>
                 </>
               )}
@@ -165,11 +192,10 @@ export default function BasePanelSheet({
         {isOwned ? (
           // ── Owner / teammate ──────────────────────────────────────────────
           capturedToday ? (
-            // Captured today — auto-fortified, nothing to do
             <View style={styles.capturedTodayBox}>
               <Text style={styles.capturedTodayTitle}>Fortified until midnight</Text>
               <Text style={styles.capturedTodayBody}>
-                This base is fortified — no one can recapture it today. Come back tomorrow before anyone else to fortify it again. You're earning points every hour just by holding it.
+                Safe until midnight. Return tomorrow to fortify it — each day fortified adds +1 pt/hr to your rate. Teammates who visit earn +1 pt/hr each.
               </Text>
             </View>
           ) : isFortified ? (
@@ -179,38 +205,64 @@ export default function BasePanelSheet({
           ) : inRange ? (
             <Pressable style={[styles.btn, styles.btnFortify]} onPress={onFortify}>
               <Text style={styles.btnText}>
-                {isMyCapture ? "Fortify Base (+5 pts)" : "Fortify Teammate's Base (+20 pts)"}
+                {isMyCapture ? "Fortify Base (+5 pts)" : "Fortify Teammate's Base (+10 pts)"}
               </Text>
             </Pressable>
           ) : (
-            // Out of range — show what they need to do
             <View style={[styles.btn, styles.btnOwned]}>
               <Text style={[styles.btnText, styles.btnTextMuted]}>Get closer to fortify</Text>
             </View>
           )
-        ) : capturedToday ? (
-          // ── Enemy base captured today — fortified ────────────────────────
-          <View style={styles.capturedTodayBox}>
-            <Text style={styles.capturedTodayTitle}>Fortified until midnight</Text>
-            <Text style={styles.capturedTodayBody}>
-              This base is fortified — it can't be recaptured today. Come back tomorrow before anyone else to claim it. You can still visit today and earn hourly points just by being here.
-            </Text>
-          </View>
-        ) : isFortified ? (
-          // ── Enemy fortified base — no action ─────────────────────────────
-          <View style={[styles.btn, styles.btnLocked]}>
-            <Text style={[styles.btnText, styles.btnTextMuted]}>Fortified — cannot be captured today</Text>
-          </View>
-        ) : inRange ? (
-          // ── Capturable ────────────────────────────────────────────────────
-          <Pressable style={[styles.btn, styles.btnCapture]} onPress={onCapture}>
-            <Text style={styles.btnText}>{isNeutral ? "Claim" : "Capture"}</Text>
-          </Pressable>
+        ) : capturedToday || isFortified ? (
+          // ── Blocked enemy base — visit option + strategy hint ─────────────
+          <>
+            <View style={styles.capturedTodayBox}>
+              <Text style={styles.capturedTodayTitle}>
+                {capturedToday ? "Fortified until midnight" : "Fortified — cannot be captured today"}
+              </Text>
+              <Text style={styles.capturedTodayBody}>
+                {isPremium
+                  ? "Visit today — you're earning +1 pt/hr automatically."
+                  : "Visit today — tap Visit below to earn +1 pt/hr while it's locked."}{"\n\n"}
+                Their fortification resets at midnight — come back tomorrow before anyone else, capture it, and fortify straight away to lock it down for the day.
+              </Text>
+            </View>
+            {inRange && (
+              isVisiting ? (
+                <View style={[styles.btn, styles.btnVisiting]}>
+                  <Text style={styles.btnText}>Visiting — +1 pt/hr</Text>
+                </View>
+              ) : isPremium ? (
+                <View style={[styles.btn, styles.btnVisiting]}>
+                  <Text style={styles.btnText}>Auto-visiting (Premium)</Text>
+                </View>
+              ) : (
+                <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
+                  <Text style={styles.btnText}>Visit (+1 pt/hr)</Text>
+                </Pressable>
+              )
+            )}
+          </>
         ) : (
-          // ── Out of range ──────────────────────────────────────────────────
-          <View style={[styles.btn, styles.btnOwned]}>
-            <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 30m to capture</Text>
-          </View>
+          // ── Capturable (in range or out) ──────────────────────────────────
+          <>
+            <View style={styles.capturedTodayBox}>
+              <Text style={styles.capturedTodayBody}>
+                {isNeutral
+                  ? `Claim it — yours until midnight, then fortify the next day to lock it down again. Each day you fortify adds +1 pt/hr to your rate.\n\nCapture nearby bases to unlock corridor bonuses (×1.1–×1.35 pts/hr).`
+                  : `Take it — protected until midnight once captured. Come back the next day to fortify and keep it — each day fortified adds +1 pt/hr.\n\nCapture nearby bases to unlock corridor bonuses (×1.1–×1.35 pts/hr).`}
+              </Text>
+            </View>
+            {inRange ? (
+              <Pressable style={[styles.btn, styles.btnCapture]} onPress={onCapture}>
+                <Text style={styles.btnText}>{isNeutral ? "Claim" : "Capture"}</Text>
+              </Pressable>
+            ) : (
+              <View style={[styles.btn, styles.btnOwned]}>
+                <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 30m to capture</Text>
+              </View>
+            )}
+          </>
         )}
       </View>
     </View>
@@ -262,6 +314,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 6,
   },
+  holderEarnings: { color: "#888", fontSize: 12, marginBottom: 6 },
   distance: { color: "#666", fontSize: 13, marginBottom: 8 },
   inRange: { color: "#4CAF50", fontSize: 13, marginBottom: 8 },
   pointsRow: {
@@ -281,6 +334,7 @@ const styles = StyleSheet.create({
   pointsGreen: { color: "#4CAF50" },
   pointsMuted: { color: "#555" },
   pointsLabel: { color: "#666", fontSize: 11, marginTop: 2 },
+  pointsDaysNote: { color: "#FFD700", fontSize: 10, marginTop: 2, opacity: 0.8 },
   actions: { gap: 8 },
   btn: {
     borderRadius: 12,
@@ -298,6 +352,8 @@ const styles = StyleSheet.create({
   capturedTodayBody: { color: "#888", fontSize: 13, lineHeight: 19 },
   btnCapture: { backgroundColor: "#4CAF50" },
   btnFortify: { backgroundColor: "#3A4A8A" },
+  btnVisit: { backgroundColor: "#5A3A8A" },
+  btnVisiting: { backgroundColor: "#2A1A4A", borderWidth: 1, borderColor: "#5A3A8A" },
   btnOwned: { backgroundColor: "#111", borderWidth: 1, borderColor: "#333" },
   btnLocked: { backgroundColor: "#111", borderWidth: 1, borderColor: "#2A2A3A" },
   btnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },

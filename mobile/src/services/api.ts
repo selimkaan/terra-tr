@@ -120,8 +120,6 @@ export const leaderboardApi = {
 
 // ── Visit ────────────────────────────────────────────────────────────────────
 export const visitApi = {
-  checkin: (baseId: string, lat: number, lon: number) =>
-    request<VisitCheckinResponse>("POST", "/v1/visit/checkin", { base_id: baseId, lat, lon }),
   claim: (baseId: string, lat: number, lon: number) =>
     request<{ points_awarded: number }>("POST", "/v1/visit/claim", { base_id: baseId, lat, lon }),
 };
@@ -256,9 +254,3 @@ export interface FortifyResult {
   points_awarded: number;
 }
 
-export interface VisitCheckinResponse {
-  eligible: boolean;
-  reason?: string;
-  dwell_required_secs?: number;
-  points?: number;
-}

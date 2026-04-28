@@ -69,7 +69,7 @@ export default function MapScreen() {
   }, []);
 
   useLocation(player?.city_id ?? undefined);
-  useAutoCapture();
+  const { triggerVisit, activeVisitIds } = useAutoCapture();
   usePushToken();
 
   const cityId = player?.city_id ?? "palo-alto-ca";
@@ -547,10 +547,13 @@ export default function MapScreen() {
             onClose={() => setSelectedBase(null)}
             onCapture={() => handleStartCapture(selectedBase)}
             onFortify={() => handleFortify(selectedBase)}
+            onVisit={() => triggerVisit(selectedBase)}
             playerLat={userLat}
             playerLon={userLon}
             playerTeamId={player?.team_id ?? null}
             playerId={player?.id ?? null}
+            isPremium={player?.is_premium ?? false}
+            isVisiting={activeVisitIds.has(selectedBase.id)}
             corridorMult={selectedBase ? (allTeamsCorridorMap.get(selectedBase.id)?.mult ?? 1.0) : 1.0}
           />
         )}
@@ -716,10 +719,13 @@ export default function MapScreen() {
           onClose={() => setSelectedBase(null)}
           onCapture={() => handleStartCapture(selectedBase)}
           onFortify={() => handleFortify(selectedBase)}
+          onVisit={() => triggerVisit(selectedBase)}
           playerLat={userLat}
           playerLon={userLon}
           playerTeamId={player?.team_id ?? null}
           playerId={player?.id ?? null}
+          isPremium={player?.is_premium ?? false}
+          isVisiting={activeVisitIds.has(selectedBase.id)}
         />
       )}
       {!player?.ftue_completed && ftueStep < 5 && <FtueOverlay />}

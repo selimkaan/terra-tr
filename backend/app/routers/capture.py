@@ -18,7 +18,7 @@ Fortify rules:
 - Must be owner or teammate of the owner.
 - Sets fortified_until = today, blocking all captures until midnight.
 - Freezes capture_bonus_pts (won't rise tonight).
-- Fortifying a TEAMMATE's base (not your own captured_by) awards +20 pts.
+- Fortifying a TEAMMATE's base (not your own captured_by) awards +10 pts.
 """
 
 from datetime import datetime, timezone
@@ -39,7 +39,7 @@ MAX_SPEED_MS = 15_000 / 3600  # 15 km/h = 4.17 m/s
 router = APIRouter()
 
 FORTIFY_OWN_PTS      = 5
-FORTIFY_TEAMMATE_PTS = 20
+FORTIFY_TEAMMATE_PTS = 10
 
 
 def _check_capture_window(city_id: str, db) -> None:

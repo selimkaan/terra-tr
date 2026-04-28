@@ -1,48 +1,79 @@
 /**
- * Auto-capture / auto-visit hook for premium players.
+ * Auto-capture / visit hook.
  *
- * Auto-capture: fires POST /capture/start automatically when the player
- *   enters the 30m radius of a capturable base. No tap required.
+ * AUTO-CAPTURE (premium only):
+ *   Fires POST /capture/start when entering 30m of a capturable base. No tap.
  *
- * Auto-visit: tracks dwell time inside a held base's radius and fires
- *   POST /visit/claim after 5 continuous minutes. No tap required.
+ * AUTO-VISIT (premium only):
+ *   Automatically starts the visit clock on range entry for blocked bases.
  *
- * Both features are no-ops for free players and during FTUE.
+ * VISIT TICKING (all players):
+ *   Once a visit is registered — either automatically (premium) or via
+ *   triggerVisit() (free, manual tap) — awards 1 pt every hour while the
+ *   same team/player holds the base. Ownership change expels all visitors.
+ *
+ * Returns:
+ *   triggerVisit(base) — call when a free player taps "Visit"
+ *   activeVisitIds     — set of baseIds currently being visited (for UI)
  */
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Vibration } from "react-native";
 import { captureApi, visitApi, playersApi, basesApi, Base, Player } from "../services/api";
 import { distanceM } from "../utils/geo";
 import { useGameStore } from "../store/useGameStore";
 
-const CAPTURE_RADIUS_M = 30;
-const VISIT_DWELL_MS   = 5 * 60 * 1000; // 5 minutes
-const CAPTURE_COOLDOWN_MS = 15_000;      // min gap between auto-capture attempts per base
+const CAPTURE_RADIUS_M    = 30;
+const CAPTURE_COOLDOWN_MS = 15_000;
+const VISIT_INTERVAL_MS   = 60 * 60 * 1000; // 1 pt per hour
 
-export function useAutoCapture() {
-  const player  = useGameStore((s) => s.player);
-  const bases   = useGameStore((s) => s.bases);
-  const userLat = useGameStore((s) => s.userLat);
-  const userLon = useGameStore((s) => s.userLon);
+interface VisitEntry {
+  enteredAt:  number;
+  lastAward:  number;
+  capturedBy: string | null;
+  teamId:     string | null;
+}
+
+export function useAutoCapture(): {
+  triggerVisit: (base: Base) => void;
+  activeVisitIds: Set<string>;
+} {
+  const player    = useGameStore((s) => s.player);
+  const bases     = useGameStore((s) => s.bases);
+  const userLat   = useGameStore((s) => s.userLat);
+  const userLon   = useGameStore((s) => s.userLon);
   const setPlayer = useGameStore((s) => s.setPlayer);
 
-  // Refs so the GPS effect always reads latest values without re-subscribing
   const playerRef = useRef<Player | null>(player);
   const basesRef  = useRef<Base[]>(bases);
   useEffect(() => { playerRef.current = player; }, [player]);
   useEffect(() => { basesRef.current  = bases;  }, [bases]);
 
-  // Per-base state — persists across GPS ticks, resets on app restart
-  const lastAttempt  = useRef<Map<string, number>>(new Map()); // baseId → timestamp of last auto-capture attempt
-  const dwellStart   = useRef<Map<string, number>>(new Map()); // baseId → timestamp when player entered radius
-  const visitedToday = useRef<Set<string>>(new Set());         // baseIds claimed this session
+  const lastCapAttempt = useRef<Map<string, number>>(new Map());
+  const visitState     = useRef<Map<string, VisitEntry>>(new Map());
+  const [activeVisitIds, setActiveVisitIds] = useState<Set<string>>(new Set());
+
+  const startVisit = useCallback((base: Base) => {
+    if (visitState.current.has(base.id)) return;
+    const now = Date.now();
+    visitState.current.set(base.id, {
+      enteredAt:  now,
+      lastAward:  now,
+      capturedBy: base.captured_by,
+      teamId:     base.team_id,
+    });
+    setActiveVisitIds((prev) => new Set([...prev, base.id]));
+  }, []);
+
+  // Manual trigger for free players — called from BasePanelSheet "Visit" button
+  const triggerVisit = useCallback((base: Base) => {
+    startVisit(base);
+  }, [startVisit]);
 
   useEffect(() => {
-    const p = playerRef.current;
+    const p        = playerRef.current;
     const allBases = basesRef.current;
 
-    // Only active for premium players who have completed FTUE
-    if (!p?.is_premium || !p.ftue_completed || userLat == null || userLon == null) return;
+    if (!p?.ftue_completed || userLat == null || userLon == null) return;
 
     const now   = Date.now();
     const today = new Date().toISOString().slice(0, 10);
@@ -53,75 +84,74 @@ export function useAutoCapture() {
       const dist    = distanceM(userLat, userLon, base.lat, base.lon);
       const inRange = dist <= CAPTURE_RADIUS_M;
 
-      // ── AUTO-CAPTURE ──────────────────────────────────────────────────────
-      if (inRange && inCaptureWindow) {
-        const capturable = (
-          base.captured_by !== p.id &&
-          !(p.team_id && base.team_id === p.team_id) &&
-          !(base.captured_at && base.captured_at.slice(0, 10) === today) &&
-          base.fortified_until !== today
-        );
-        if (capturable) {
-          const lastTry = lastAttempt.current.get(base.id) ?? 0;
-          if (now - lastTry > CAPTURE_COOLDOWN_MS) {
-            lastAttempt.current.set(base.id, now);
-            captureApi.start(base.id, userLat, userLon)
-              .then((res) => {
-                Vibration.vibrate([0, 80, 60, 120]);
-                const msg = res.points_awarded > 0
-                  ? `+${res.points_awarded} pts`
-                  : "Ownership transferred — bonus already claimed today.";
-                Alert.alert(`${base.name} captured!`, msg, [{ text: "Nice!" }]);
-                playersApi.getMe().then(setPlayer).catch(() => {});
-                basesApi.list(p.city_id, userLat, userLon)
-                  .then((r) => useGameStore.getState().setBases(r.bases))
-                  .catch(() => {});
-              })
-              .catch(() => {
-                // Backend is the authority — silently drop rejections (window,
-                // token, ownership, fortification). The cooldown prevents spam.
-              });
-          }
+      const isCapturable = (
+        inCaptureWindow &&
+        base.captured_by !== p.id &&
+        !(p.team_id && base.team_id === p.team_id) &&
+        !(base.captured_at && base.captured_at.slice(0, 10) === today) &&
+        base.fortified_until !== today
+      );
+
+      const isVisitable = (
+        (p.team_id && base.team_id === p.team_id) ||
+        base.fortified_until === today ||
+        (base.captured_at && base.captured_at.slice(0, 10) === today)
+      );
+
+      // ── AUTO-CAPTURE (premium only) ────────────────────────────────────────
+      if (p.is_premium && inRange && isCapturable) {
+        const lastTry = lastCapAttempt.current.get(base.id) ?? 0;
+        if (now - lastTry > CAPTURE_COOLDOWN_MS) {
+          lastCapAttempt.current.set(base.id, now);
+          captureApi.start(base.id, userLat, userLon)
+            .then((res) => {
+              Vibration.vibrate([0, 80, 60, 120]);
+              const msg = res.points_awarded > 0
+                ? `+${res.points_awarded} pts`
+                : "Ownership transferred — bonus already claimed today.";
+              Alert.alert(`${base.name} captured!`, msg, [{ text: "Nice!" }]);
+              playersApi.getMe().then(setPlayer).catch(() => {});
+              basesApi.list(p.city_id, userLat, userLon)
+                .then((r) => useGameStore.getState().setBases(r.bases))
+                .catch(() => {});
+            })
+            .catch(() => {});
         }
       }
 
-      // ── AUTO-VISIT ────────────────────────────────────────────────────────
-      const isOwnBase = (
-        (p.team_id  && base.team_id    === p.team_id) ||
-        (!p.team_id && base.captured_by === p.id)
-      );
+      // ── AUTO-START VISIT (premium only) ───────────────────────────────────
+      if (p.is_premium && inRange && isVisitable) {
+        startVisit(base);
+      }
 
-      if (inRange && isOwnBase && !visitedToday.current.has(base.id)) {
-        if (!dwellStart.current.has(base.id)) {
-          // Just entered the radius — start the dwell clock
-          dwellStart.current.set(base.id, now);
-        } else {
-          const dwell = now - dwellStart.current.get(base.id)!;
-          if (dwell >= VISIT_DWELL_MS) {
-            // Mark immediately so parallel GPS ticks don't double-fire
-            visitedToday.current.add(base.id);
-            visitApi.claim(base.id, userLat, userLon)
-              .then((res) => {
-                if (res.points_awarded > 0) {
-                  Vibration.vibrate(200);
-                  Alert.alert(
-                    "Visit bonus!",
-                    `${base.name} +${res.points_awarded} pts`,
-                    [{ text: "OK" }],
-                  );
-                  playersApi.getMe().then(setPlayer).catch(() => {});
-                }
-              })
-              .catch(() => {
-                // Allow retry if the claim failed (e.g. daily cap already hit)
-                visitedToday.current.delete(base.id);
-              });
-          }
+      // ── VISIT TICKING (all players) ───────────────────────────────────────
+      const existing = visitState.current.get(base.id);
+      if (existing) {
+        const ownerChanged =
+          existing.capturedBy !== base.captured_by ||
+          existing.teamId     !== base.team_id;
+
+        if (ownerChanged) {
+          // New capturer expelled all visitors
+          visitState.current.delete(base.id);
+          setActiveVisitIds((prev) => {
+            const next = new Set(prev);
+            next.delete(base.id);
+            return next;
+          });
+        } else if (now - existing.lastAward >= VISIT_INTERVAL_MS) {
+          existing.lastAward = now;
+          visitApi.claim(base.id, userLat, userLon)
+            .then(() => {
+              playersApi.getMe().then(setPlayer).catch(() => {});
+            })
+            .catch(() => {
+              existing.lastAward = existing.lastAward - VISIT_INTERVAL_MS;
+            });
         }
-      } else if (!inRange) {
-        // Left the radius — reset dwell clock so it restarts if they come back
-        dwellStart.current.delete(base.id);
       }
     }
   }, [userLat, userLon]);
+
+  return { triggerVisit, activeVisitIds };
 }
