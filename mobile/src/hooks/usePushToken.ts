@@ -5,7 +5,14 @@
  */
 import { useEffect } from "react";
 import * as Notifications from "expo-notifications";
-import * as Device from "expo-device";
+
+let Device: { isDevice: boolean } | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  Device = require("expo-device");
+} catch {
+  // Native module not yet linked — requires a dev build rebuild
+}
 import { playersApi } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
 
@@ -22,7 +29,7 @@ export function usePushToken() {
 
   useEffect(() => {
     if (!player?.id) return;
-    if (!Device.isDevice) return; // simulator — push tokens don't work
+    if (!Device?.isDevice) return; // simulator or native module not linked
 
     (async () => {
       const { status: existing } = await Notifications.getPermissionsAsync();

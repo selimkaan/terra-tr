@@ -273,10 +273,39 @@ export default function MapScreen() {
     return Math.round(total * 10) / 10;
   }, [bases, player, teamCorridorMap]);
 
-  // Corridor GeoJSON: edges between all connected team bases — every team's corridors visible.
-  // Solo player corridors (own bases, no team) also drawn so solo players see their own connections.
-  const geoJsonCorridors = React.useMemo(() => {
-    const features: any[] = [];
+  // Build corridor edges shared by both the line and zone GeoJSON memos.
+  // Returns { lineFeatures, zoneFeatures } so we only iterate O(n²) once.
+  const corridorFeatures = React.useMemo(() => {
+    const lineFeatures: any[] = [];
+    const zoneFeatures: any[] = [];
+
+    // Rectangle polygon between two lat/lon points representing the corridor territory.
+    // halfWidthM controls how wide the band is in meters on each side of the centre line.
+    // Conflicts between teams are resolved visually: zones use low opacity so both
+    // teams' colors show through simultaneously in overlapping areas. Game-logic BFS
+    // is already team-isolated, so no explicit conflict detection is needed.
+    const HALF_WIDTH_M = 55;
+    const makeBand = (
+      lat1: number, lon1: number,
+      lat2: number, lon2: number,
+    ): number[][] => {
+      const avgLat = (lat1 + lat2) / 2;
+      const hwLat = HALF_WIDTH_M / 111320;
+      const hwLon = HALF_WIDTH_M / (111320 * Math.cos((avgLat * Math.PI) / 180));
+      const dx = lon2 - lon1;
+      const dy = lat2 - lat1;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      if (len === 0) return [];
+      const pnx = (-dy / len) * hwLon;
+      const pny = (dx / len) * hwLat;
+      return [
+        [lon1 + pnx, lat1 + pny],
+        [lon2 + pnx, lat2 + pny],
+        [lon2 - pnx, lat2 - pny],
+        [lon1 - pnx, lat1 - pny],
+        [lon1 + pnx, lat1 + pny],
+      ];
+    };
 
     // Team corridors — all teams
     const byTeam = new Map<string, Base[]>();
@@ -292,18 +321,28 @@ export default function MapScreen() {
           const a = teamBases[i], bx = teamBases[j];
           if (distM(a, bx) <= CORRIDOR_RADIUS) {
             const size = allTeamsCorridorMap.get(a.id)?.size ?? 2;
-            features.push({
+            const color = a.team_color ?? "#4CAF50";
+            lineFeatures.push({
               type: "Feature",
               id: `corridor-${a.id}-${bx.id}`,
               geometry: { type: "LineString", coordinates: [[a.lon, a.lat], [bx.lon, bx.lat]] },
-              properties: { color: a.team_color ?? "#4CAF50", component_size: size },
+              properties: { color, component_size: size },
             });
+            const ring = makeBand(a.lat, a.lon, bx.lat, bx.lon);
+            if (ring.length) {
+              zoneFeatures.push({
+                type: "Feature",
+                id: `zone-${a.id}-${bx.id}`,
+                geometry: { type: "Polygon", coordinates: [ring] },
+                properties: { color, component_size: size },
+              });
+            }
           }
         }
       }
     }
 
-    // Solo player corridors — only for the current player (no team)
+    // Solo player corridors
     if (!player?.team_id && player?.id) {
       const solo = bases.filter((b) => b.captured_by === player.id);
       for (let i = 0; i < solo.length; i++) {
@@ -311,19 +350,70 @@ export default function MapScreen() {
           const a = solo[i], bx = solo[j];
           if (distM(a, bx) <= CORRIDOR_RADIUS) {
             const size = teamCorridorMap.get(a.id)?.size ?? 2;
-            features.push({
+            lineFeatures.push({
               type: "Feature",
               id: `corridor-solo-${i}-${j}`,
               geometry: { type: "LineString", coordinates: [[a.lon, a.lat], [bx.lon, bx.lat]] },
               properties: { color: "#4CAF50", component_size: size },
             });
+            const ring = makeBand(a.lat, a.lon, bx.lat, bx.lon);
+            if (ring.length) {
+              zoneFeatures.push({
+                type: "Feature",
+                id: `zone-solo-${i}-${j}`,
+                geometry: { type: "Polygon", coordinates: [ring] },
+                properties: { color: "#4CAF50", component_size: size },
+              });
+            }
           }
         }
       }
     }
 
-    return { type: "FeatureCollection" as const, features };
+    return {
+      lines: { type: "FeatureCollection" as const, features: lineFeatures },
+      zones: { type: "FeatureCollection" as const, features: zoneFeatures },
+    };
   }, [bases, player?.team_id, player?.id, allTeamsCorridorMap, teamCorridorMap]);
+
+  const geoJsonCorridors = corridorFeatures.lines;
+  const geoJsonCorridorZones = corridorFeatures.zones;
+
+  // Zig-zag defensive perimeter rings for fortified bases.
+  // Each ring is a closed sawtooth LineString orbiting the base — reads as a
+  // barricade without obscuring the circle color underneath.
+  // Inner radius 24m / outer radius 38m gives clear teeth at street-level zoom.
+  const geoJsonFortified = React.useMemo(() => {
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const TEETH = 10;
+    const INNER_M = 24;
+    const OUTER_M = 38;
+
+    const features = bases
+      .filter((b) => b.fortified_until === todayStr)
+      .map((b) => {
+        const cosLat = Math.cos((b.lat * Math.PI) / 180);
+        const pts: number[][] = [];
+        for (let i = 0; i <= TEETH * 2; i++) {
+          const angle = (i / (TEETH * 2)) * 2 * Math.PI - Math.PI / 2;
+          const r = i % 2 === 0 ? OUTER_M : INNER_M;
+          pts.push([
+            b.lon + (r * Math.cos(angle)) / (111320 * cosLat),
+            b.lat + (r * Math.sin(angle)) / 111320,
+          ]);
+        }
+        pts.push(pts[0]); // close ring
+        return {
+          type: "Feature" as const,
+          id: `fortified-${b.id}`,
+          geometry: { type: "LineString" as const, coordinates: pts },
+          properties: {},
+        };
+      });
+
+    return { type: "FeatureCollection" as const, features };
+  }, [bases]);
 
   const hudTokens = (
     <View style={styles.hud}>
@@ -515,7 +605,38 @@ export default function MapScreen() {
         />
         <MapboxGL.UserLocation visible animated />
 
-        {/* Corridor connection lines — rendered below base circles.
+        {/* Corridor territory zones — 2D filled bands rendered below everything else.
+            Low opacity so overlapping teams both show through (natural contested-area look).
+            Band is 110m wide (55m each side), representing the walkable territory strip. */}
+        <MapboxGL.ShapeSource id="corridor-zones-source" shape={geoJsonCorridorZones}>
+          <MapboxGL.FillLayer
+            id="corridor-zones-fill"
+            style={{
+              fillColor: ["get", "color"],
+              fillOpacity: ["case",
+                [">=", ["get", "component_size"], 4], 0.18,
+                ["==", ["get", "component_size"], 3], 0.13,
+                0.08,
+              ],
+            }}
+          />
+        </MapboxGL.ShapeSource>
+
+        {/* Fortified base zig-zag rings — sawtooth perimeter, ice-blue, above zone fill. */}
+        <MapboxGL.ShapeSource id="fortified-source" shape={geoJsonFortified}>
+          <MapboxGL.LineLayer
+            id="fortified-zigzag"
+            style={{
+              lineColor: "#7B8CDE",
+              lineWidth: ["interpolate", ["linear"], ["zoom"], 11, 1, 14, 1.8, 17, 2.5],
+              lineOpacity: ["interpolate", ["linear"], ["zoom"], 11, 0.5, 13, 0.85, 17, 1.0],
+              lineCap: "butt",
+              lineJoin: "miter",
+            }}
+          />
+        </MapboxGL.ShapeSource>
+
+        {/* Corridor spine lines — rendered above the zone fill, below base circles.
             Width and glow scale with component_size: ×1.1 thin, ×1.2 medium, ×1.35 thick. */}
         <MapboxGL.ShapeSource id="corridors-source" shape={geoJsonCorridors}>
           {/* Outer glow — wider, low opacity, same team color */}

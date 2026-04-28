@@ -223,7 +223,7 @@ def start_capture(
         }).eq("id", player["id"]).execute()
         player = {**player, "capture_tokens": player["capture_tokens"] - 1}
 
-    # 11. Transfer ownership
+    # 11. Build ownership update (applied after points succeed)
     season_id = _get_season_id(player, db)
     ownership_update = {
         "team_id":           player.get("team_id"),
@@ -238,9 +238,7 @@ def start_capture(
     if not bonus_already_claimed:
         ownership_update["bonus_claimed_date"] = today
 
-    db.table("base_ownership").update(ownership_update).eq("base_id", body.base_id).execute()
-
-    # 12. Award points (also updates last location for speed gate)
+    # 12. Award points first — if this fails, ownership hasn't transferred yet
     _award_pts(player, bonus_pts, db, extra_player_fields={
         "all_time_captures":  player["all_time_captures"] + 1,
         "last_active_at":     now.isoformat(),
@@ -248,6 +246,9 @@ def start_capture(
         "last_lon":           body.lon,
         "last_location_at":   now.isoformat(),
     })
+
+    # 12. Transfer ownership (after points succeed)
+    db.table("base_ownership").update(ownership_update).eq("base_id", body.base_id).execute()
 
     # 13. Log event
     db.table("capture_events").insert({
