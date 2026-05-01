@@ -59,7 +59,7 @@ const FADE_MS   = 350;
 
 // ── Tiny helpers ──────────────────────────────────────────────────────────────
 function useLoop(
-  build: (anim: Animated.CompositeAnimation) => void,
+  build: (go: (anim: Animated.CompositeAnimation) => void) => void,
   deps: any[] = [],
 ) {
   useEffect(() => {
@@ -316,7 +316,7 @@ function SceneEarn() {
           {[C.green, C.green, C.green].map((c,i) => (
             <View key={i} style={{ alignItems: "center", gap: 6 }}>
               <Base color={c} size={22} glow />
-              <Text style={{ color: C.green, fontSize: 11, fontWeight: "700" }}>+1/hr</Text>
+              <Text style={{ color: C.green, fontSize: 11, fontWeight: "700" }}>+2/hr</Text>
             </View>
           ))}
         </View>
@@ -612,7 +612,7 @@ function SceneTeam() {
         <Text style={s.infoSub}>5 players = 25 captures across the city</Text>
       </Animated.View>
 
-      <Text style={s.sceneSub}>Join with a 6-digit team code</Text>
+      <Text style={s.sceneSub}>Join with a 6-character team code</Text>
     </View>
   );
 }

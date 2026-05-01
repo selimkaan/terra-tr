@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
   const messages = (players ?? []).map((p) => ({
     to: p.push_token,
     title: `${base_name} was captured!`,
-    body: `${attacker} just took your base. Get there now to reclaim it tomorrow.`,
+    body: `${attacker} just took it. Their lock expires at midnight — be first there tomorrow to reclaim it.`,
     sound: "default",
     data: { type: "base_captured" },
   }));

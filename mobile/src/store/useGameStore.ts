@@ -22,6 +22,7 @@ interface GameState {
   bases: Base[];
   userLat: number | null;
   userLon: number | null;
+  gpsAccuracy: number | null;  // metres — null until first GPS fix
 
   // Squad (real-time presence — never stored)
   squadPresence: Record<string, SquadMember>;
@@ -37,7 +38,7 @@ interface GameState {
   setTeam: (t: Team | null) => void;
   setBases: (b: Base[]) => void;
   updateBase: (b: Base) => void;
-  setUserLocation: (lat: number, lon: number) => void;
+  setUserLocation: (lat: number, lon: number, accuracy?: number) => void;
   updateSquadMember: (member: SquadMember) => void;
   removeSquadMember: (playerId: string) => void;
   setFtueStep: (step: number) => void;
@@ -49,6 +50,7 @@ export const useGameStore = create<GameState>((set) => ({
   bases: [],
   userLat: null,
   userLon: null,
+  gpsAccuracy: null,
   squadPresence: {},
   ftueStep: 0,
 
@@ -57,7 +59,7 @@ export const useGameStore = create<GameState>((set) => ({
   setBases: (b) => set({ bases: b }),
   updateBase: (updated) =>
     set((s) => ({ bases: s.bases.map((b) => (b.id === updated.id ? updated : b)) })),
-  setUserLocation: (lat, lon) => set({ userLat: lat, userLon: lon }),
+  setUserLocation: (lat, lon, accuracy) => set({ userLat: lat, userLon: lon, gpsAccuracy: accuracy ?? null }),
 
   updateSquadMember: (member) =>
     set((s) => ({

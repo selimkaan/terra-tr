@@ -2,15 +2,20 @@
  * Auto-capture / visit hook.
  *
  * AUTO-CAPTURE (premium only):
- *   Fires POST /capture/start when entering 30m of a capturable base. No tap.
+ *   Fires POST /capture/start when entering 30m of a capturable base. No tap needed.
+ *
+ * AUTO-FORTIFY (premium only):
+ *   Fires POST /capture/fortify when entering 30m of an unfertified own/teammate base.
+ *   No tap needed.
  *
  * AUTO-VISIT (premium only):
- *   Automatically starts the visit clock on range entry for blocked bases.
+ *   Automatically starts the visit clock when entering 30m of a visitable base.
+ *   Awards +10 pts immediately on first visit, then +1 pt/hr while in range.
  *
- * VISIT TICKING (all players):
- *   Once a visit is registered — either automatically (premium) or via
- *   triggerVisit() (free, manual tap) — awards 1 pt every hour while the
- *   same team/player holds the base. Ownership change expels all visitors.
+ * MANUAL CAPTURE / FORTIFY / VISIT (free players):
+ *   All actions require a tap. triggerVisit(base) is called from the Visit button.
+ *
+ * Ownership change expels all visitors regardless of tier.
  *
  * Returns:
  *   triggerVisit(base) — call when a free player taps "Visit"
@@ -45,11 +50,16 @@ export function useAutoCapture(): {
 
   const playerRef = useRef<Player | null>(player);
   const basesRef  = useRef<Base[]>(bases);
-  useEffect(() => { playerRef.current = player; }, [player]);
-  useEffect(() => { basesRef.current  = bases;  }, [bases]);
+  const latRef    = useRef<number | null>(userLat);
+  const lonRef    = useRef<number | null>(userLon);
+  useEffect(() => { playerRef.current = player;  }, [player]);
+  useEffect(() => { basesRef.current  = bases;   }, [bases]);
+  useEffect(() => { latRef.current    = userLat; }, [userLat]);
+  useEffect(() => { lonRef.current    = userLon; }, [userLon]);
 
-  const lastCapAttempt = useRef<Map<string, number>>(new Map());
-  const visitState     = useRef<Map<string, VisitEntry>>(new Map());
+  const lastCapAttempt     = useRef<Map<string, number>>(new Map());
+  const lastFortifyAttempt = useRef<Map<string, number>>(new Map());
+  const visitState         = useRef<Map<string, VisitEntry>>(new Map());
   const [activeVisitIds, setActiveVisitIds] = useState<Set<string>>(new Set());
 
   const startVisit = useCallback((base: Base) => {
@@ -57,7 +67,9 @@ export function useAutoCapture(): {
     const now = Date.now();
     visitState.current.set(base.id, {
       enteredAt:  now,
-      lastAward:  now,
+      // Set lastAward in the past so the first tick fires immediately,
+      // awarding the +10 flat first-visit bonus right away.
+      lastAward:  now - VISIT_INTERVAL_MS,
       capturedBy: base.captured_by,
       teamId:     base.team_id,
     });
@@ -69,34 +81,37 @@ export function useAutoCapture(): {
     startVisit(base);
   }, [startVisit]);
 
+  // Run the proximity loop on a 10s interval instead of every GPS update (~2s).
+  // Coords are read from refs so the interval never needs to re-register.
   useEffect(() => {
-    const p        = playerRef.current;
-    const allBases = basesRef.current;
+    const tick = () => {
+      const p        = playerRef.current;
+      const allBases = basesRef.current;
+      const userLat  = latRef.current;
+      const userLon  = lonRef.current;
 
-    if (!p?.ftue_completed || userLat == null || userLon == null) return;
+      if (!p?.ftue_completed || userLat == null || userLon == null) return;
 
-    const now   = Date.now();
-    const today = new Date().toISOString().slice(0, 10);
-    const hour  = new Date().getHours();
-    const inCaptureWindow = hour >= 8 && hour < 20;
+      const now   = Date.now();
+      const d = new Date();
+      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const hour  = new Date().getHours();
+      const inCaptureWindow = hour >= 8 && hour < 20;
 
-    for (const base of allBases) {
-      const dist    = distanceM(userLat, userLon, base.lat, base.lon);
-      const inRange = dist <= CAPTURE_RADIUS_M;
+      for (const base of allBases) {
+        const dist    = distanceM(userLat, userLon, base.lat, base.lon);
+        const inRange = dist <= CAPTURE_RADIUS_M;
 
       const isCapturable = (
         inCaptureWindow &&
         base.captured_by !== p.id &&
         !(p.team_id && base.team_id === p.team_id) &&
-        !(base.captured_at && base.captured_at.slice(0, 10) === today) &&
         base.fortified_until !== today
       );
 
-      const isVisitable = (
-        (p.team_id && base.team_id === p.team_id) ||
-        base.fortified_until === today ||
-        (base.captured_at && base.captured_at.slice(0, 10) === today)
-      );
+      // Any held base you cannot capture is visitable — covers own base (solo or team),
+      // teammate's base, fortified base, and bases captured today (auto-fortified).
+      const isVisitable = base.captured_by != null && !isCapturable;
 
       // ── AUTO-CAPTURE (premium only) ────────────────────────────────────────
       if (p.is_premium && inRange && isCapturable) {
@@ -111,6 +126,27 @@ export function useAutoCapture(): {
                 : "Ownership transferred — bonus already claimed today.";
               Alert.alert(`${base.name} captured!`, msg, [{ text: "Nice!" }]);
               playersApi.getMe().then(setPlayer).catch(() => {});
+              basesApi.list(p.city_id, userLat, userLon)
+                .then((r) => useGameStore.getState().setBases(r.bases))
+                .catch(() => {});
+            })
+            .catch(() => {});
+        }
+      }
+
+      // ── AUTO-FORTIFY (premium only) ───────────────────────────────────────
+      const isFortifiable = (
+        base.captured_by != null &&
+        (base.captured_by === p.id || (p.team_id != null && base.team_id === p.team_id)) &&
+        base.fortified_until !== today
+      );
+
+      if (p.is_premium && inRange && isFortifiable) {
+        const lastTry = lastFortifyAttempt.current.get(base.id) ?? 0;
+        if (now - lastTry > CAPTURE_COOLDOWN_MS) {
+          lastFortifyAttempt.current.set(base.id, now);
+          captureApi.fortify(base.id, userLat, userLon)
+            .then(() => {
               basesApi.list(p.city_id, userLat, userLon)
                 .then((r) => useGameStore.getState().setBases(r.bases))
                 .catch(() => {});
@@ -150,8 +186,14 @@ export function useAutoCapture(): {
             });
         }
       }
-    }
-  }, [userLat, userLon]);
+    }; // end for
+
+    }; // end tick
+
+    tick(); // run immediately on mount
+    const id = setInterval(tick, 10_000);
+    return () => clearInterval(id);
+  }, []);
 
   return { triggerVisit, activeVisitIds };
 }

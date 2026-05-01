@@ -27,14 +27,10 @@ class CreateTeamRequest(BaseModel):
     name: str
     color: str       # hex color e.g. "#FF5733"
     city_id: str
-    lat: float
-    lon: float
 
 
 class JoinTeamRequest(BaseModel):
     team_id: str
-    lat: float
-    lon: float
 
 
 @router.post("")
@@ -46,23 +42,10 @@ def create_team(
     if player.get("team_id"):
         raise HTTPException(status_code=400, detail="Leave your current team before creating one")
 
-    # Validate city exists and has bases
+    # Validate city exists
     city_check = db.table("cities").select("id").eq("id", body.city_id).maybe_single().execute()
     if not city_check.data:
         raise HTTPException(status_code=404, detail="City not found")
-
-    # Validate GPS proximity — player must be within 1.5km of at least one base in the city
-    nearby = db.rpc("bases_near_point", {
-        "p_lat": body.lat,
-        "p_lon": body.lon,
-        "p_radius_m": settings.team_join_radius_m,
-        "p_city_id": body.city_id,
-    }).execute()
-    if not nearby.data:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Must be within {settings.team_join_radius_m / 1000:.1f}km of the city to create a team",
-        )
 
     # Team name uniqueness
     existing = db.table("teams").select("id").eq("city_id", body.city_id).eq("name", body.name).maybe_single().execute()
@@ -111,19 +94,6 @@ def request_join(
     if t["member_count"] >= settings.team_max_members:
         raise HTTPException(status_code=400, detail=f"Team is full ({settings.team_max_members} members max)")
 
-    # Validate GPS proximity — player must be within 1.5km of at least one base in the city
-    nearby = db.rpc("bases_near_point", {
-        "p_lat": body.lat,
-        "p_lon": body.lon,
-        "p_radius_m": settings.team_join_radius_m,
-        "p_city_id": t["city_id"],
-    }).execute()
-    if not nearby.data:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Must be within {settings.team_join_radius_m / 1000:.1f}km of the city to join a team",
-        )
-
     # Create join request
     req = db.table("team_join_requests").insert({
         "team_id": team_id,
@@ -169,9 +139,17 @@ def approve_join(
 
     now = datetime.now(timezone.utc).isoformat()
 
-    # Add player to team
+    # Atomically increment member_count and re-check cap in one SQL call.
+    # Using rpc prevents a race where two concurrent approvals both read
+    # member_count=4 and both write 5, exceeding the cap.
+    inc_result = db.rpc("increment_team_member_count", {
+        "p_team_id":   team_id,
+        "p_max_count": settings.team_max_members,
+    }).execute()
+    if not inc_result.data:
+        raise HTTPException(status_code=400, detail="Team is full")
+
     db.table("players").update({"team_id": team_id}).eq("id", req.data["player_id"]).execute()
-    db.table("teams").update({"member_count": t["member_count"] + 1}).eq("id", team_id).execute()
     db.table("team_join_requests").update({"status": "approved", "resolved_at": now}).eq("id", request_id).execute()
 
     # System chat message
@@ -184,6 +162,35 @@ def approve_join(
     }).execute()
 
     return {"status": "approved"}
+
+
+@router.post("/{team_id}/deny/{request_id}")
+def deny_join(
+    team_id: str,
+    request_id: str,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    team = db.table("teams").select("captain_id").eq("id", team_id).maybe_single().execute()
+    if not team.data or team.data["captain_id"] != player["id"]:
+        raise HTTPException(status_code=403, detail="Only the captain can deny join requests")
+
+    req = db.table("team_join_requests") \
+        .select("id") \
+        .eq("id", request_id) \
+        .eq("team_id", team_id) \
+        .eq("status", "pending") \
+        .maybe_single() \
+        .execute()
+    if not req.data:
+        raise HTTPException(status_code=404, detail="Join request not found")
+
+    db.table("team_join_requests").update({
+        "status": "denied",
+        "resolved_at": datetime.now(timezone.utc).isoformat(),
+    }).eq("id", request_id).execute()
+
+    return {"status": "denied"}
 
 
 @router.get("/{team_id}/join-requests")
@@ -254,17 +261,28 @@ def leave_team(
         raise HTTPException(status_code=400, detail="Not a member of this team")
 
     team = db.table("teams").select("*").eq("id", team_id).maybe_single().execute()
+    if not team.data:
+        raise HTTPException(status_code=404, detail="Team not found")
     t = team.data
     new_count = max(0, t["member_count"] - 1)
 
+    # Remove player from team first
     db.table("players").update({"team_id": None}).eq("id", player["id"]).execute()
-    db.table("teams").update({"member_count": new_count}).eq("id", team_id).execute()
     invalidate_player_cache(player["auth_id"])
 
-    # If captain leaves and others remain, assign new captain
-    if t["captain_id"] == player["id"] and new_count > 0:
-        next_captain = db.table("players").select("id").eq("team_id", team_id).neq("id", player["id"]).limit(1).maybe_single().execute()
-        if next_captain.data:
-            db.table("teams").update({"captain_id": next_captain.data["id"]}).eq("id", team_id).execute()
+    if new_count == 0:
+        # Last member — delete the team entirely so the name is freed
+        db.table("teams").delete().eq("id", team_id).execute()
+    else:
+        db.table("teams").update({"member_count": new_count}).eq("id", team_id).execute()
+        # If captain leaves and others remain, assign new captain
+        if t["captain_id"] == player["id"]:
+            next_captain = (
+                db.table("players").select("id")
+                .eq("team_id", team_id).neq("id", player["id"])
+                .limit(1).maybe_single().execute()
+            )
+            if next_captain.data:
+                db.table("teams").update({"captain_id": next_captain.data["id"]}).eq("id", team_id).execute()
 
     return {"status": "left"}

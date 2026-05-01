@@ -39,6 +39,8 @@ async function request<T>(
 
 // ── Players ──────────────────────────────────────────────────────────────────
 export const playersApi = {
+  nearestCity: (lat: number, lon: number) =>
+    request<{ city_id: string; name: string }>("GET", "/v1/players/nearest-city", undefined, { lat, lon }),
   bootstrap: (cityId: string) =>
     request<{ player_id: string }>("POST", "/v1/players/bootstrap", { city_id: cityId }),
   register: (username: string, cityId: string) =>
@@ -88,6 +90,8 @@ export const teamsApi = {
     request<{ request_id: string; status: string }>("POST", `/v1/teams/${teamId}/join`, { team_id: teamId, lat, lon }),
   approveJoin: (teamId: string, requestId: string) =>
     request<{ status: string }>("POST", `/v1/teams/${teamId}/approve/${requestId}`),
+  denyJoin: (teamId: string, requestId: string) =>
+    request<{ status: string }>("POST", `/v1/teams/${teamId}/deny/${requestId}`),
   getJoinRequests: (teamId: string) =>
     request<{ requests: JoinRequest[] }>("GET", `/v1/teams/${teamId}/join-requests`),
   leave: (teamId: string) =>
@@ -107,14 +111,25 @@ export const chatApi = {
 };
 
 // ── Leaderboard ──────────────────────────────────────────────────────────────
+export type LeaderboardScope = "district" | "city" | "global";
+export type LegacyScope = "city" | "global";
+
 export const leaderboardApi = {
-  teams: (cityId: string, lat: number, lon: number) =>
+  teams: (cityId: string, lat: number, lon: number, scope: LeaderboardScope = "district") =>
     request<{ teams: LeaderboardTeam[] }>("GET", "/v1/leaderboard/teams", undefined, {
-      city_id: cityId, lat, lon,
+      city_id: cityId, lat, lon, scope,
     }),
-  players: (cityId: string, lat: number, lon: number) =>
+  players: (cityId: string, lat: number, lon: number, scope: LeaderboardScope = "district") =>
     request<{ players: LeaderboardPlayer[] }>("GET", "/v1/leaderboard/players", undefined, {
-      city_id: cityId, lat, lon,
+      city_id: cityId, lat, lon, scope,
+    }),
+  legacyTeams: (scope: LegacyScope = "global", cityId?: string) =>
+    request<{ teams: LegacyTeam[] }>("GET", "/v1/leaderboard/legacy/teams", undefined, {
+      scope, ...(cityId ? { city_id: cityId } : {}),
+    }),
+  legacyPlayers: (scope: LegacyScope = "global", cityId?: string) =>
+    request<{ players: LegacyPlayer[] }>("GET", "/v1/leaderboard/legacy/players", undefined, {
+      scope, ...(cityId ? { city_id: cityId } : {}),
     }),
 };
 
@@ -130,7 +145,37 @@ export const friendsApi = {
     request<{ request_id: string }>("POST", "/v1/friends/request", { addressee_username: username }),
   accept: (requestId: string) =>
     request<{ status: string }>("POST", `/v1/friends/${requestId}/accept`),
-  list: () => request<{ friends: Friend[] }>("GET", "/v1/friends"),
+  list: () => request<{ friends: Friend[]; incoming: Friend[]; outgoing: Friend[] }>("GET", "/v1/friends"),
+};
+
+// ── Battles ──────────────────────────────────────────────────────────────────
+export const battlesApi = {
+  /**
+   * Create a battle.
+   * Personal 1v1:  type="personal", invitedPlayerIds=[friendId]
+   * Team 1v1:      type="team",     invitedTeamIds=[friendTeamId]
+   * Team League:   type="team",     invitedTeamIds=[teamA, teamB, ...]  (2–3 extra teams)
+   */
+  create: (
+    type: "personal" | "team",
+    invitedPlayerIds: string[] = [],
+    invitedTeamIds: string[] = [],
+  ) =>
+    request<{ battle_id: string; status: string }>("POST", "/v1/battles", {
+      type,
+      invited_player_ids: invitedPlayerIds,
+      invited_team_ids:   invitedTeamIds,
+    }),
+  /** Accept or decline a pending battle (unified endpoint). */
+  respond: (battleId: string, accept: boolean) =>
+    request<{ status: string }>("POST", `/v1/battles/${battleId}/respond`, { accept }),
+  /** Backward-compat alias for respond(true). */
+  approve: (battleId: string) =>
+    request<{ status: string }>("POST", `/v1/battles/${battleId}/approve`),
+  /** Backward-compat alias for respond(false). */
+  decline: (battleId: string) =>
+    request<{ status: string }>("POST", `/v1/battles/${battleId}/decline`),
+  list: () => request<{ battles: Battle[] }>("GET", "/v1/battles"),
 };
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -146,6 +191,8 @@ export interface Player {
   ftue_completed: boolean;
   is_premium: boolean;
   color: string | null;
+  battle_wins: number;
+  battle_losses: number;
 }
 
 export interface PlayerStats extends Player {
@@ -212,6 +259,8 @@ export interface LeaderboardTeam extends Team {
   per_capita_points: number;
   bases_held: number;
   pts_per_hour: number;
+  trophy_count: number;
+  own_team?: boolean; // true when appended outside top-N
 }
 
 export interface LeaderboardPlayer {
@@ -225,19 +274,82 @@ export interface LeaderboardPlayer {
   team_color: string | null;
   bases_held: number;
   pts_per_hour: number;
+  trophy_count: number;
+  own_player?: boolean; // true when appended outside top-N
+}
+
+export interface LegacyTeam {
+  id: string;
+  name: string;
+  color: string;
+  city_id: string;
+  member_count: number;
+  trophy_count: number;
+}
+
+export interface LegacyPlayer {
+  id: string;
+  username: string;
+  city_id: string;
+  team_id: string | null;
+  team_name: string | null;
+  team_color: string | null;
+  trophy_count: number;
+  own_player?: boolean;
 }
 
 export interface Trophy {
   id: string;
-  type: "district_champions" | "most_efficient";
+  type: "district_champions" | "global_champions" | "most_efficient";
   awarded_at: string;
+}
+
+export interface FriendPlayer {
+  id: string;
+  username: string;
+  team_id: string | null;
+  color: string | null;
+  team_name: string | null;
+  team_color: string | null;
+  team_captain_id: string | null;
 }
 
 export interface Friend {
   id: string;
   status: string;
-  requester: { id: string; username: string };
-  addressee: { id: string; username: string };
+  requester: FriendPlayer;
+  addressee: FriendPlayer;
+}
+
+/** One participant slot in a battle (player for personal, team for team battles). */
+export interface BattleParticipant {
+  id: string;
+  battle_id: string;
+  player_id: string | null;
+  team_id: string | null;
+  is_initiator: boolean;
+  status: "pending" | "accepted" | "declined";
+  responded_at: string | null;
+  // Enriched by backend:
+  name: string;           // username or team name
+  color: string | null;   // player color or team color
+  pts: number;            // current season_points
+  captain_id?: string;    // only present for team participants
+}
+
+export interface Battle {
+  id: string;
+  created_at: string;
+  type: "personal" | "team";
+  status: "pending" | "active" | "completed" | "declined";
+  winner_participant_id: string | null;
+  season_year: number;
+  season_month: number;
+  participants: BattleParticipant[];
+  /** True when this player has a pending approval row. */
+  needs_my_approval: boolean;
+  /** ID of this player's own participant row. */
+  my_participant_id: string | null;
 }
 
 export interface CaptureResult {

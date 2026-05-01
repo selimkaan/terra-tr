@@ -1,3 +1,5 @@
+import json
+import os
 import time
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -6,15 +8,23 @@ from app.database import get_db
 
 security = HTTPBearer()
 
-# Supabase project uses ES256 — public key from JWKS endpoint
-_SUPABASE_JWK = {
-    "alg": "ES256",
-    "crv": "P-256",
-    "kty": "EC",
-    "use": "sig",
-    "x": "vLwj1Sjsx18HXXPwD2uQYmq69sZLEQD_QLNqfeE6s50",
-    "y": "I94I0VxlqFyPfg2r7XEruJFBExoz55N5t11T7Z-jAzw",
-}
+# Supabase project uses ES256.
+# Set SUPABASE_JWT_PUBLIC_KEY in .env as the JSON-encoded JWK object, e.g.:
+#   SUPABASE_JWT_PUBLIC_KEY={"alg":"ES256","crv":"P-256","kty":"EC",...}
+# Obtain it from: Supabase Dashboard → Settings → API → JWT Settings → JWKS
+_jwk_raw = os.environ.get("SUPABASE_JWT_PUBLIC_KEY")
+if _jwk_raw:
+    _SUPABASE_JWK = json.loads(_jwk_raw)
+else:
+    # Fallback to hardcoded value for local dev — override in production via env var.
+    _SUPABASE_JWK = {
+        "alg": "ES256",
+        "crv": "P-256",
+        "kty": "EC",
+        "use": "sig",
+        "x": "vLwj1Sjsx18HXXPwD2uQYmq69sZLEQD_QLNqfeE6s50",
+        "y": "I94I0VxlqFyPfg2r7XEruJFBExoz55N5t11T7Z-jAzw",
+    }
 _PUBLIC_KEY = jwk.construct(_SUPABASE_JWK, algorithm="ES256")
 
 # Player cache: auth_id -> (player_dict, expires_at)

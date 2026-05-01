@@ -1,8 +1,10 @@
 """
 Player bootstrap — handles anonymous play (FTUE) and account creation.
 """
-from fastapi import APIRouter, Depends, HTTPException
+from concurrent.futures import ThreadPoolExecutor
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials
+import math
 import re
 from pydantic import BaseModel, validator
 
@@ -10,6 +12,33 @@ from app.database import get_db
 from app.auth import get_current_player, security, decode_supabase_token, invalidate_player_cache
 
 router = APIRouter()
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    R = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlam = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2) ** 2
+    return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+@router.get("/nearest-city")
+def nearest_city(
+    lat: float = Query(...),
+    lon: float = Query(...),
+    db=Depends(get_db),
+):
+    """Return the closest city (by straight-line distance) that has lat/lon set.
+    Falls back to the first city if none have coordinates."""
+    cities = db.table("cities").select("id, name, lat, lon").execute().data or []
+    if not cities:
+        raise HTTPException(status_code=404, detail="No cities available")
+    georeferenced = [c for c in cities if c.get("lat") is not None]
+    if georeferenced:
+        nearest = min(georeferenced, key=lambda c: _haversine_km(lat, lon, c["lat"], c["lon"]))
+        return {"city_id": nearest["id"], "name": nearest["name"]}
+    return {"city_id": cities[0]["id"], "name": cities[0]["name"]}
 
 
 class BootstrapRequest(BaseModel):
@@ -128,14 +157,23 @@ def get_me(player: dict = Depends(get_current_player)):
 
 @router.get("/{player_id}/stats")
 def get_stats(player_id: str, db=Depends(get_db)):
-    player = db.table("players").select(
-        "id, username, xp, total_points, season_points, all_time_captures, distance_walked_m"
-    ).eq("id", player_id).limit(1).execute()
-    if not player.data:
-        raise HTTPException(status_code=404, detail="Player not found")
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        player_future = ex.submit(
+            lambda: db.table("players").select(
+                "id, username, xp, total_points, season_points, all_time_captures, distance_walked_m"
+            ).eq("id", player_id).limit(1).execute()
+        )
+        trophies_future = ex.submit(
+            lambda: db.table("trophies").select(
+                "id, type, awarded_at, seasons(season_num, city_id)"
+            ).eq("player_id", player_id).execute()
+        )
+        player_result = player_future.result()
+        trophies_result = trophies_future.result()
 
-    trophies = db.table("trophies").select("*, seasons(season_num, city_id)").eq("player_id", player_id).execute()
-    return {**player.data[0], "trophies": trophies.data}
+    if not player_result.data:
+        raise HTTPException(status_code=404, detail="Player not found")
+    return {**player_result.data[0], "trophies": trophies_result.data}
 
 
 @router.post("/me/premium")

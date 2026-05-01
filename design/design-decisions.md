@@ -1,7 +1,7 @@
 # Terra — Design Decisions
 
-_Last updated: 2026-04-24_
-_Status: Awaiting review_
+_Last updated: 2026-04-29_
+_Status: Active_
 
 ---
 
@@ -38,8 +38,10 @@ Bases may only be placed on **outdoor public spaces** — never on or inside bui
 
 | Allowed | OSM tags |
 |---------|----------|
-| Parks & gardens | `leisure=park`, `leisure=garden`, `leisure=pitch` |
+| Parks & gardens | `leisure=park`, `leisure=garden` |
+| Sports pitches | `leisure=pitch` (named, outdoor, public) |
 | Named pedestrian streets & plazas | `highway=pedestrian` (named only) |
+| Trails & footpaths | `highway=footway`, `highway=path` (named only) |
 | Marketplaces | `amenity=marketplace` |
 
 | Excluded | Reason |
@@ -55,8 +57,7 @@ Bases may only be placed on **outdoor public spaces** — never on or inside bui
 1. **Query OSM** for features matching allowed tags above
 2. **Filter** — exclude buildings, private features, unnamed features, anything tagged `indoor=yes` or `access=private`
 3. **Space** — minimum 200m between any two bases; maximum 500m gap (no dead zones)
-4. **Assign factions** — distribute by district, not randomly; adjacent districts get opposing factions to create natural front lines
-5. **Admin review** — flagged candidates shown on admin map with satellite overlay; admin approves, rejects, or adjusts GPS pin (~1 hour to validate a new city)
+4. **Admin review** — flagged candidates shown on admin map with satellite overlay; admin approves, rejects, or adjusts GPS pin (~1 hour to validate a new city)
 
 ### Parks weighted higher
 Parks and named pedestrian streets are the primary base types. They force players into open outdoor space, support the nature exposure health mechanic, and remain accessible and safe at all valid play hours.
@@ -78,7 +79,7 @@ Parks and named pedestrian streets are the primary base types. They force player
 | Layer | Method | What it catches |
 |-------|--------|----------------|
 | Device | Android `isMockLocationEnabled`; iOS jailbreak heuristics | Obvious spoof apps on unmodified devices |
-| Speed gate | Flag if GPS moves >15 km/h between captures | Teleporting between bases |
+| Speed gate | Flag if GPS moves >25 km/h between captures | Teleporting between bases |
 | Timing consistency | Compare GPS timestamp vs. device clock vs. server-received timestamp | Replay attacks and injection tools |
 | Trajectory plausibility | Post-capture: check GPS path for impossible pivots or straight-line teleport segments | Spoofers who passed real-time checks |
 | Community | "Report suspected spoof" button at a base — 3 independent reports in 24h triggers human review | Persistent spoofers who pass technical checks |
@@ -171,11 +172,10 @@ REVEALED   — visible to all as an anonymous dot (only during active capture at
 
 ### What Your Squad Sees
 
-- Your live position as a colored faction dot (no name shown by default)
+- Your live position as a colored team dot (no name shown by default)
 - Squad members within 500m: pinpoint dot with accuracy zone ring
 - Squad members >500m: directional arrow only (not precise location)
 - Offline squad members: last-seen timestamp ("Kai — 12 min ago")
-- Identity is "Vanguard Operative #4" until 3+ co-presence events build an Alliance
 
 ### What Enemies See
 
@@ -194,10 +194,8 @@ REVEALED   — visible to all as an anonymous dot (only during active capture at
 
 ### Edge Cases
 
-- **Proximity voice chat:** Activates only when two allied players are within 15m, lasts only while both are in radius. Server brokers connection, never logs audio.
 - **Anonymized attacker dot:** Snapped to base center. Enemy cannot triangulate exact position even during a raid.
 - **Squad leave:** Location broadcasting stops instantly.
-- **Faction change (if ever allowed):** Previous squad loses all visibility immediately.
 
 ---
 
@@ -212,7 +210,7 @@ A single daily push notification sent at **07:45 local time** (15 min before cap
 
 **Rules:**
 - One notification per day maximum — never more
-- Skipped if player has no team yet (solo players get a simpler version: "X bases near you are uncontested")
+- Skipped if player holds 0 bases (nothing to report)
 - Respects OS-level notification opt-out
 - No notification if player has been inactive for 7+ days (avoid pestering churned users)
 
@@ -224,13 +222,13 @@ A single daily push notification sent at **07:45 local time** (15 min before cap
 
 ### Solo Play (Before Joining a Team)
 
-New players cannot form or join a team until their home zone is verified (GPS dwell: 10+ min × 3 separate days). To avoid dead time, solo play is fully enabled from day one.
+Solo play is fully enabled from day one — no waiting period, no verification.
 
 - Solo players can capture bases, earn points, and hold territory independently
 - Solo points accumulate in a **personal total** that carries over when they join a team
-- Solo players appear on the map as unaffiliated (no faction color) — neutral to all teams
+- Solo players appear on the map as unaffiliated (no team color) — neutral to all teams
 - Solo bases can be captured by any team without the normal defender alert (no squad to alert)
-- Solo capture challenges are identical to team play — same physical mechanic, same timer
+- Solo capture is identical to team play — same physical mechanic, same rules
 
 ### Friend System
 
@@ -289,9 +287,9 @@ A base held by the same team for **7 consecutive days** earns a **Stronghold** s
 A weekly leaderboard showing the **top 5 teams in your district** by points earned that week.
 
 **Scope:**
-- District = ~3km radius around your team's anchor point (overlapping districts allowed)
+- District = 5km radius around the player's current location (overlapping districts allowed)
 - Resets every Monday at 00:00 local time
-- Shows: rank, team name, faction, points this week, bases currently held
+- Shows: rank, team name, team color, points this week, bases currently held
 
 **Visibility:**
 - Visible to all players in the district — including enemies
@@ -334,15 +332,14 @@ On the **1st of every month at 00:00 local time**, all bases reset to neutral.
 
 ### Territory Visit Bonus
 
-Team members who **physically visit a base they already hold** earn bonus points — rewarding presence and patrol, not just capture events.
+Any player — including the base owner — who **physically visits a held base** earns bonus points, rewarding presence and patrol, not just capture events.
 
 | Visit action | Bonus |
 |-------------|-------|
-| Enter your held base radius (30m) and stay 5+ minutes | +25 pts |
-| Maximum per base per player per day | 1 visit bonus |
-| Maximum per player across all bases per day | 3 visit bonuses (75 pts cap) |
+| Enter a held base radius (30m) | +1 pt/hr while in range (awarded once per ~55 min) |
+| Maximum unique bases per player per day | 3 bases |
 
-**Why a cap:** Prevents a player from farming points by standing at bases all day. Three visits rewards an active patrol; more than that is grinding.
+**Why a cap:** Prevents a player from farming points by standing at bases all day. Three bases rewards an active patrol; more than that is grinding.
 
 **Visit does not reset or extend the 24hr capture lock** — it is purely a passive bonus with no effect on base state.
 
@@ -369,8 +366,8 @@ Any bases that are geographically connected earn escalating passive point bonuse
 | 3 connected | +20% on all three |
 | 4+ connected | +35% on all |
 
-- Connection is determined by proximity — two bases are connected if within 500m of each other
-- Bonus applies to all connected bases your team holds, regardless of team size
+- Connection is determined by proximity — two bases are connected if within 1000m of each other
+- Bonus applies to all connected bases your team holds — and to solo players holding adjacent bases with no team
 - **Chain breaks** the moment any base in the chain is captured by another team — bonus drops immediately on all remaining bases in that chain
 - Visible on the map — players can see which of their bases are chained and which are isolated
 
@@ -425,8 +422,7 @@ In-app text chat visible only to team members.
 - All bases reset to neutral on the 1st at 00:00 local time
 - District standings reset
 - **Season trophy awarded** to the top team in each district's total points ranking
-- Trophy text: *"District Champions · May 2026"* — permanent badge on team profile, never removed
-- Per-capita winner gets a separate badge: *"Most Efficient · May 2026"*
+- Trophy text: *"District Champions · May 2026"* — permanent badge on every team member's profile, never removed
 
 **What never resets:**
 - Personal XP levels
@@ -486,7 +482,7 @@ Single guided moment. No tutorial walls.
    Player enters 30m radius. A tap prompt appears: *"Capture this base?"* One tap — base flips instantly.
 
 4. **Completion**
-   Base flips to team color. Points awarded. Single celebratory moment — base pulses, +80pts floats up. One final tooltip: *"This base now earns your team points every hour. Come back tomorrow to defend it."*
+   Base flips to team color. Points awarded (capture bonus, 50 pts base). Single celebratory moment — base pulses, points float up. One final tooltip: *"This base now earns your team points every hour. Come back tomorrow to defend it."*
 
 5. **Hand-off**
    Tutorial ends. Normal play begins. No more guided moments — player has everything they need.
@@ -519,7 +515,7 @@ When a team achieves a notable event, the app generates a **shareable card** —
 
 | Event | Card text |
 |-------|-----------|
-| First base captured | "We claimed our first base." |
+| First base captured | "We captured our first base." |
 | First stronghold | "We've held [Base Name] for 7 days straight." |
 | #1 on district standings | "We're leading the district this week." |
 | Captured a rival's stronghold | "We broke [Team Name]'s [N]-day hold." |

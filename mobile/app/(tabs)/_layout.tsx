@@ -1,8 +1,16 @@
 import { Tabs } from "expo-router";
-import { Text } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
-function TabIcon({ label, active }: { label: string; active: boolean }) {
-  return <Text style={{ color: active ? "#4CAF50" : "#666", fontSize: 20 }}>{label}</Text>;
+type IoniconsName = React.ComponentProps<typeof Ionicons>["name"];
+
+function tabIcon(focused: string, unfocused: string) {
+  return ({ focused, color }: { focused: boolean; color: string }) => (
+    <Ionicons
+      name={(focused ? focused : unfocused) as IoniconsName}
+      size={24}
+      color={color}
+    />
+  );
 }
 
 export default function TabLayout() {
@@ -24,35 +32,45 @@ export default function TabLayout() {
         name="index"
         options={{
           title: "Map",
-          tabBarIcon: ({ focused }) => <TabIcon label="🗺" active={focused} />,
+          tabBarIcon: ({ focused, color }) => (
+            <Ionicons name={focused ? "map" : "map-outline"} size={24} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
         name="team"
         options={{
           title: "Team",
-          tabBarIcon: ({ focused }) => <TabIcon label="⚔️" active={focused} />,
+          tabBarIcon: ({ focused, color }) => (
+            <Ionicons name={focused ? "people" : "people-outline"} size={24} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
         name="leaderboard"
         options={{
           title: "Board",
-          tabBarIcon: ({ focused }) => <TabIcon label="🏆" active={focused} />,
+          tabBarIcon: ({ focused, color }) => (
+            <Ionicons name={focused ? "trophy" : "trophy-outline"} size={24} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
         name="chat"
         options={{
           title: "Chat",
-          tabBarIcon: ({ focused }) => <TabIcon label="💬" active={focused} />,
+          tabBarIcon: ({ focused, color }) => (
+            <Ionicons name={focused ? "chatbubble" : "chatbubble-outline"} size={24} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           title: "Profile",
-          tabBarIcon: ({ focused }) => <TabIcon label="👤" active={focused} />,
+          tabBarIcon: ({ focused, color }) => (
+            <Ionicons name={focused ? "person" : "person-outline"} size={24} color={color} />
+          ),
         }}
       />
     </Tabs>

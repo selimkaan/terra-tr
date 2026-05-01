@@ -33,42 +33,52 @@ const SECTIONS: Section[] = [
   {
     icon: "⚡",
     title: "Capturing a Base",
-    body: "Get within 30 m of a base and tap Capture. Ownership transfers instantly. You cannot capture your own base or a teammate's base. Captures are only allowed between 08:00 and 20:00 local time.",
+    body: "Get within 30 m of a base and tap Capture — ownership transfers instantly and the base locks until midnight. You cannot capture your own base or a teammate's base. Captures are only allowed between 08:00 and 20:00 local time.\n\nPremium: capture and fortify trigger automatically when you walk within range — no tap needed.",
   },
   {
     icon: "🪙",
     title: "Capture Tokens",
-    body: "You have 5 capture tokens per day — each capture costs 1. Tokens reset every morning. Use them on the highest-value targets first.",
+    body: "You have 5 capture tokens per day — each capture costs 1. Tokens reset every morning. Use them on the highest-value targets first.\n\nPremium: unlimited capture tokens.",
   },
   {
     icon: "📈",
     title: "Capture Bonus — the Rising Mechanic",
-    body: "Every base has a capture bonus that starts at 50 pts. Each day nobody captures it, the bonus rises by +10. The first player to capture a base that day earns the full bonus. Anyone who captures it later that same day gets 0 bonus — just ownership. The bonus resets to 50 the following night.",
+    body: "Every base has a capture value starting at 50 pts. While an enemy holds a base and nobody takes it, the value rises +10 every night — even if they fortify it. The longer they hold unchallenged, the bigger the bounty for finally breaking them. The first player to capture it each day earns that value plus a flat +25 Daily Bonus. So a base held 3 days without being taken is worth 80 + 25 = 105 pts. The moment it's captured it locks until midnight, then resets to 50. Neutral bases (no owner) stay at 50 — the rising mechanic only applies to held territory.",
   },
   {
     icon: "🔒",
     title: "Fortification",
-    body: "Physically visit one of your bases (within 30 m) and tap Fortify. This locks the base for the rest of the day — no one can capture it — and freezes the bonus so it won't rise overnight. Fortification expires at midnight and must be renewed daily.\n\nFortifying your own base: +5 pts.\nFortifying a teammate's base: +20 pts.",
+    body: "Capturing a base auto-fortifies it — locked until midnight. To keep it locked tomorrow, walk within 30 m and tap Fortify. Each consecutive day you hold a base adds +1 pt/hr to your passive rate.\n\nFortification blocks captures but does not freeze the capture value — it still rises +10 overnight.\n\nFortifying your own base: +20 pts.\nFortifying a teammate's base: +30 pts.\n\nPremium: fortify triggers automatically on range entry.",
+  },
+  {
+    icon: "⭐",
+    title: "Strongholds",
+    body: "Hold a base for 7 consecutive days and it becomes a Stronghold — a visual upgrade visible to everyone on the map.\n\nStrongholds are high-value targets: the first player to break one earns an extra +20 pts on top of the normal capture bonus. Defend them hard.",
   },
   {
     icon: "💰",
     title: "Passive Earnings",
-    body: "You earn points every hour for each base you hold — no need to be there. Bases within 1000m of each other form a corridor and earn a bonus:\n\n1 base → 1 pt/hr\n2 connected bases → ×1.10 per base\n3 connected bases → ×1.20 per base\n4+ connected bases → ×1.35 per base\n\nThis applies to solo players and teams equally.",
+    body: "You earn points every hour for each base you hold — no need to be there.\n\nBase rate: 2 pts/hr per base. Each consecutive day you hold a base adds +1 pt/hr on top — so a base held 5 days running earns 7 pts/hr.\n\nBases within 1000m of each other form a corridor and multiply the base rate:\n\n1 base → 2 pts/hr\n2 connected → ×1.25 per base\n3 connected → ×1.60 per base\n4+ connected → ×2.00 per base\n\nNo limit to corridor size. Applies to solo players and teams equally.",
   },
   {
     icon: "👥",
     title: "Teams",
-    body: "Create or join a team of up to 5 players. To join, use a team's 6-character join code — find it in the Team tab and share it with your crew. You must be within 1.5 km of the city to join. Each teammate has their own 5 tokens per day, so teams can capture far more bases than any solo player. Teammates cannot capture each other's bases — coordinate who covers which area.",
+    body: "Create or join a team of up to 5 players from anywhere — no location requirement. To join, use a team's 6-character join code. Find it in the Team tab and share it with your crew. The captain approves all join requests.\n\nTeammates cannot capture each other's bases — coordinate who covers which area. Any teammate can fortify any team base.",
   },
   {
     icon: "🛡️",
     title: "Team Defense",
-    body: "Any teammate can fortify any base your team holds. If you own a base on the other side of the city, a nearby teammate can fortify it for you and earn +20 pts. The whole team benefits from everyone staying active.",
+    body: "Any teammate can fortify any base your team holds. If you own a base on the other side of the city, a nearby teammate can fortify it for you and earn +30 pts. The whole team benefits from everyone staying active.",
+  },
+  {
+    icon: "🦶",
+    title: "Visit Bonus",
+    body: "Walk within 30 m of any held base and tap Visit to earn +10 pts on arrival, then +1 pt/hr while you stay. Works on your own bases, teammate bases, and locked enemy bases.\n\nPremium: visit (and fortify) start automatically — no tap needed.\n\nMax 3 unique bases per day.",
   },
   {
     icon: "🏆",
     title: "Season & Trophies",
-    body: "Each month is a season. On the 1st, all bases reset to neutral and season points reset to zero. The top team earns the District Champions trophy. The most efficient player (highest points per season) earns Most Efficient. Both trophies are permanent on your profile — XP never resets.",
+    body: "Each month is a season. On the 1st, all bases reset to neutral and season points reset to zero. The top team earns the District Champions trophy — a permanent badge on every team member's profile. XP and personal achievements never reset.",
   },
 ];
 

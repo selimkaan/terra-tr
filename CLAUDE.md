@@ -114,15 +114,15 @@ terra/
 See `design/design-decisions.md` for full rationale. Summary:
 
 - **Tech stack** — React Native (Expo) + Mapbox + FastAPI + Supabase/PostGIS ✅
-- **Base placement** — OSM auto-generation + admin approval gate; parks and named pedestrian streets only — no buildings ✅
+- **Base placement** — OSM auto-generation + admin approval gate; parks, sports pitches, named pedestrian streets, named trails, and marketplaces — no buildings ✅
 - **Capture window** — 08:00–20:00 local time only; captures started before 20:00 but unfinished are cancelled at cutoff ✅
 - **Sleep tracking** — removed ✅
 - **GPS anti-spoofing** — layered detection (device + speed gate + community) ✅
 - **Team formation** — user-created, name + color only (no factions), 1.5km GPS check at join time, playable as team of 1 from day one, max 5 players, diminishing returns 1.0×–2.2× ✅
-- **Competitive balance** — 5 capture tokens/day flat, corridor bonus (+10–35% passive on connected bases), per-capita standings ✅
+- **Competitive balance** — 5 capture tokens/day flat, corridor bonus (+10–35% passive on connected bases, applies to solo players too) ✅
 - **Capture** — instant on proximity; be within 30m during 08:00–20:00 and tap capture ✅
 - **Team chat** — text only, last 50 messages, 7-day retention, system messages for game events ✅
-- **Season = month** — resets 1st of month; top team gets District Champions trophy; per-capita winner gets Most Efficient trophy; both permanent on profile ✅
+- **Season = month** — resets 1st of month; top team gets District Champions trophy; permanent on every team member's profile ✅
 - **Leaderboards** — team (total pts) + personal (individual pts); both 5km district-scoped; monthly reset ✅
 - **Personal stats** — XP level, all-time captures, distance walked, best corridor, longest stronghold, trophy history ✅
 - **FTUE** — map tooltip → highlighted nearest base → guided capture → completion message → normal play; account created after first capture ✅
@@ -132,9 +132,9 @@ See `design/design-decisions.md` for full rationale. Summary:
 - **Morning summary** — single daily push at 07:45 local time; bases held, points earned, vulnerable bases; skipped if inactive 7+ days ✅
 - **Solo path + friend system** — solo play from day one, points carry over; add friends by username/QR/proximity; request/invite to join team; captain approval gate ✅
 - **Base ownership model** — all bases start neutral, no pre-assigned factions; bases persist until physically captured; 24hr lock still applies per capture event ✅
-- **Territory visit bonus** — visit a held base (5+ min, 30m radius) = +25 pts; max 1 per base per day, 3 bases per player per day ✅
+- **Territory visit bonus** — visit any held base (30m radius) = +1 pt/hr while in range, repeatable ~hourly; owners can visit their own base; max 3 unique bases per player per day ✅
 - **Stronghold marker** — base held 7 consecutive days gets visual upgrade; visible to all; enemies earn +20 pts bonus for capturing it ✅
-- **District standings** — weekly top-5 leaderboard within ~3km radius; resets Monday; no global leaderboard ✅
+- **District standings** — weekly top-5 leaderboard within 5km radius; resets Monday; no global leaderboard ✅
 
 ## Open Questions
 

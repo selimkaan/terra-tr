@@ -94,8 +94,17 @@ export default function TeamScreen() {
     try {
       await teamsApi.approveJoin(player.team_id, requestId);
       setJoinRequests((prev) => prev.filter((r) => r.id !== requestId));
-      // Refresh team to update member count + list
       teamsApi.get(player.team_id).then((t) => { setTeamDetail(t); setTeam(t); }).catch(() => {});
+    } catch (e: any) {
+      Alert.alert("Error", e.message);
+    }
+  };
+
+  const handleDeny = async (requestId: string) => {
+    if (!player?.team_id) return;
+    try {
+      await teamsApi.denyJoin(player.team_id, requestId);
+      setJoinRequests((prev) => prev.filter((r) => r.id !== requestId));
     } catch (e: any) {
       Alert.alert("Error", e.message);
     }
@@ -266,9 +275,14 @@ export default function TeamScreen() {
           {joinRequests.map((r) => (
             <View key={r.id} style={styles.requestRow}>
               <Text style={styles.memberName}>{r.username ?? "Anonymous"}</Text>
-              <Pressable style={styles.approveBtn} onPress={() => handleApprove(r.id)}>
-                <Text style={styles.approveBtnText}>Approve</Text>
-              </Pressable>
+              <View style={styles.requestActions}>
+                <Pressable style={styles.denyBtn} onPress={() => handleDeny(r.id)}>
+                  <Text style={styles.denyBtnText}>Deny</Text>
+                </Pressable>
+                <Pressable style={styles.approveBtn} onPress={() => handleApprove(r.id)}>
+                  <Text style={styles.approveBtnText}>Approve</Text>
+                </Pressable>
+              </View>
             </View>
           ))}
         </>
@@ -345,9 +359,15 @@ const styles = StyleSheet.create({
     flexDirection: "row", justifyContent: "space-between", alignItems: "center",
     paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#1A1A1A",
   },
+  requestActions: { flexDirection: "row", gap: 8 },
   approveBtn: {
     backgroundColor: "#1E3A1E", borderRadius: 8,
     paddingHorizontal: 16, paddingVertical: 7,
   },
   approveBtnText: { color: "#4CAF50", fontSize: 14, fontWeight: "700" },
+  denyBtn: {
+    backgroundColor: "#2A1A1A", borderRadius: 8,
+    paddingHorizontal: 16, paddingVertical: 7,
+  },
+  denyBtnText: { color: "#C62828", fontSize: 14, fontWeight: "700" },
 });

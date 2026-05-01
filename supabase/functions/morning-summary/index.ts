@@ -22,7 +22,7 @@ Deno.serve(async () => {
 
   const { data: players, error } = await supabase
     .from("players")
-    .select("id, username, push_token, season_points")
+    .select("id, username, push_token, season_points, team_id")
     .not("push_token", "is", null)
     .gt("last_active_at", sevenDaysAgo);
 
@@ -32,23 +32,41 @@ Deno.serve(async () => {
   const messages: object[] = [];
 
   for (const player of players) {
-    // Solo bases (captured_by = this player)
-    const { count: soloBases } = await supabase
-      .from("base_ownership")
-      .select("base_id", { count: "exact", head: true })
-      .eq("captured_by", player.id);
+    // Bases held — solo captures OR any base held by the player's team
+    let heldCount = 0;
+    let vulnCount = 0;
+    if (player.team_id) {
+      const { count: c1 } = await supabase
+        .from("base_ownership")
+        .select("base_id", { count: "exact", head: true })
+        .or(`captured_by.eq.${player.id},team_id.eq.${player.team_id}`);
+      heldCount = c1 ?? 0;
 
-    if (!soloBases) continue;
+      const { count: c2 } = await supabase
+        .from("base_ownership")
+        .select("base_id", { count: "exact", head: true })
+        .or(`captured_by.eq.${player.id},team_id.eq.${player.team_id}`)
+        .or(`fortified_until.is.null,fortified_until.neq.${today}`);
+      vulnCount = c2 ?? 0;
+    } else {
+      const { count: c1 } = await supabase
+        .from("base_ownership")
+        .select("base_id", { count: "exact", head: true })
+        .eq("captured_by", player.id);
+      heldCount = c1 ?? 0;
 
-    // Unfortified bases — vulnerable to capture today
-    const { count: vulnerable } = await supabase
-      .from("base_ownership")
-      .select("base_id", { count: "exact", head: true })
-      .eq("captured_by", player.id)
-      .or(`fortified_until.is.null,fortified_until.neq.${today}`);
+      const { count: c2 } = await supabase
+        .from("base_ownership")
+        .select("base_id", { count: "exact", head: true })
+        .eq("captured_by", player.id)
+        .or(`fortified_until.is.null,fortified_until.neq.${today}`);
+      vulnCount = c2 ?? 0;
+    }
 
-    const held = soloBases ?? 0;
-    const vuln = vulnerable ?? 0;
+    if (!heldCount) continue;
+
+    const held = heldCount;
+    const vuln = vulnCount;
 
     let body = `You hold ${held} base${held !== 1 ? "s" : ""} · ${player.season_points} pts this season`;
     if (vuln > 0) {

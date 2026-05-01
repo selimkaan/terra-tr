@@ -1,19 +1,20 @@
 """
-Visit — hourly presence points for premium players.
+Visit — hourly presence points.
 
 POST /visit/claim
 
-Awards 1 pt per call. No daily cap. Available to all players.
+Awards +10 pts on first visit per base per day, then +1 pt/hr for each subsequent claim.
 
-When to call (enforced client-side):
-- Player is within 30m of a base they cannot capture:
-    - Base is fortified, OR
-    - Base was captured today (24hr protection), OR
-    - Base belongs to a teammate.
-- Call once per hour of continuous presence per base.
+Server enforces:
+  1. Proximity — player must be within 30m of the base.
+  2. Rate limit — minimum 55 min between awards for the same (player, base) pair.
+     (55 min rather than 60 to tolerate minor clock drift on the client.)
+  3. Daily base cap — max 3 unique bases per player per day.
 
-Server only validates proximity and premium status.
-The small reward (1 pt) makes abuse negligible.
+State is stored in visit_bonuses:
+  UNIQUE (player_id, base_id, visit_date) — one row per player/base/day.
+  last_claimed_at — timestamp of most recent award.
+  claim_count     — total awards today for this pair.
 """
 
 from datetime import datetime, timezone
@@ -24,10 +25,14 @@ from haversine import haversine, Unit
 from app.config import settings
 from app.database import get_db
 from app.auth import get_current_player
+from app.city_tz import get_city_tz
 
 router = APIRouter()
 
-VISIT_PTS = 1
+VISIT_FIRST_PTS   = 10        # flat bonus on first visit per base per day
+VISIT_PTS         = 1         # subsequent hourly ticks
+MIN_INTERVAL_SECS = 55 * 60  # 55 min — tolerates minor client clock drift
+MAX_BASES_PER_DAY = 3
 
 
 class VisitClaimRequest(BaseModel):
@@ -42,10 +47,13 @@ def claim_visit(
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
 ):
-    # Load base
+    now   = datetime.now(timezone.utc)
+    today = datetime.now(get_city_tz(player["city_id"], db)).date().isoformat()
+
+    # 1. Load base — proximity check only needs lat/lon
     base = (
         db.table("bases_with_owner")
-        .select("lat, lon")
+        .select("lat, lon, captured_by")
         .eq("id", body.base_id)
         .maybe_single()
         .execute()
@@ -53,7 +61,11 @@ def claim_visit(
     if not base.data:
         raise HTTPException(status_code=404, detail="Base not found")
 
-    # Proximity check
+    # 2. Base must be held (captured)
+    if not base.data.get("captured_by"):
+        raise HTTPException(status_code=400, detail="Can only claim visit bonus on held bases")
+
+    # 4. Proximity check
     dist_m = haversine(
         (base.data["lat"], base.data["lon"]),
         (body.lat, body.lon),
@@ -65,27 +77,78 @@ def claim_visit(
             detail=f"Too far from base ({dist_m:.0f}m, max {settings.capture_radius_m}m)",
         )
 
-    # Award 1 pt to player (and team if applicable)
-    now = datetime.now(timezone.utc)
+    # 5. Load existing visit record for today (if any)
+    existing = (
+        db.table("visit_bonuses")
+        .select("id, last_claimed_at, claim_count")
+        .eq("player_id", player["id"])
+        .eq("base_id", body.base_id)
+        .eq("visit_date", today)
+        .maybe_single()
+        .execute()
+    )
+
+    if existing.data:
+        # 3a. Rate limit — reject if claimed less than 55 min ago
+        last = datetime.fromisoformat(
+            existing.data["last_claimed_at"].replace("Z", "+00:00")
+        )
+        elapsed = (now - last).total_seconds()
+        if elapsed < MIN_INTERVAL_SECS:
+            wait_min = int((MIN_INTERVAL_SECS - elapsed) / 60) + 1
+            raise HTTPException(
+                status_code=429,
+                detail=f"Visit already claimed — come back in ~{wait_min} min",
+            )
+    else:
+        # 3b. Daily base cap — count unique bases visited today
+        daily_count = (
+            db.table("visit_bonuses")
+            .select("id", count="exact")
+            .eq("player_id", player["id"])
+            .eq("visit_date", today)
+            .execute()
+        )
+        if (daily_count.count or 0) >= MAX_BASES_PER_DAY:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Daily visit limit reached ({MAX_BASES_PER_DAY} bases per day)",
+            )
+
+    # 6. Upsert visit record
+    if existing.data:
+        new_count = existing.data["claim_count"] + 1
+        db.table("visit_bonuses").update({
+            "last_claimed_at": now.isoformat(),
+            "claim_count":     new_count,
+            # points = 10 (first) + 1 per subsequent tick
+            "points":          VISIT_FIRST_PTS + (new_count - 1) * VISIT_PTS,
+        }).eq("id", existing.data["id"]).execute()
+    else:
+        db.table("visit_bonuses").insert({
+            "player_id":       player["id"],
+            "base_id":         body.base_id,
+            "visit_date":      today,
+            "last_claimed_at": now.isoformat(),
+            "claim_count":     1,
+            "points":          VISIT_FIRST_PTS,
+        }).execute()
+
+    # 7. Award points to player (and team)
+    # First visit of the day earns the flat arrival bonus; subsequent ticks earn 1 pt each.
+    pts = VISIT_FIRST_PTS if not existing.data else VISIT_PTS
+
     db.table("players").update({
-        "total_points":  player["total_points"] + VISIT_PTS,
-        "season_points": player["season_points"] + VISIT_PTS,
-        "xp":            player["xp"] + VISIT_PTS,
+        "total_points":   player["total_points"]  + pts,
+        "season_points":  player["season_points"] + pts,
+        "xp":             player["xp"]            + pts,
         "last_active_at": now.isoformat(),
     }).eq("id", player["id"]).execute()
 
     if player.get("team_id"):
-        team = (
-            db.table("teams")
-            .select("total_points, season_points")
-            .eq("id", player["team_id"])
-            .limit(1)
-            .execute()
-        )
-        if team.data:
-            db.table("teams").update({
-                "total_points":  team.data[0]["total_points"] + VISIT_PTS,
-                "season_points": team.data[0]["season_points"] + VISIT_PTS,
-            }).eq("id", player["team_id"]).execute()
+        db.rpc("increment_team_pts", {
+            "p_team_id": player["team_id"],
+            "p_pts":     pts,
+        }).execute()
 
-    return {"points_awarded": VISIT_PTS}
+    return {"points_awarded": pts}

@@ -14,12 +14,7 @@
 
 1. Create a new project at [supabase.com](https://supabase.com)
 2. Enable the **PostGIS** and **pg_cron** extensions (Database → Extensions)
-3. Run migrations in order via SQL Editor:
-   - `supabase/migrations/001_initial_schema.sql`
-   - `supabase/migrations/002_seed_palo_alto.sql`
-   - `supabase/migrations/003_cron_jobs.sql`
-   - `supabase/migrations/004_rpc_functions.sql`
-   - `supabase/migrations/005_push_tokens.sql`
+3. Run migrations in order via SQL Editor (001 through the latest in `supabase/migrations/` — currently up to 034):
 4. Copy your **Project URL** and **Service Role Key** (Settings → API)
 5. Enable **Realtime** on these tables (Database → Replication):
    - `base_ownership`
@@ -80,8 +75,8 @@ Map screen
 
 Points
   → pg_cron hourly tick: 1pt per held base + corridor bonus
-  → Capture: +50pts base, +20pts stronghold bonus
-  → Visit: +25pts per base per day (5min dwell, max 3/day)
+  → Capture: +50pts base (rises +10/day uncaptured), +20pts stronghold bonus
+  → Visit: +1 pt/hr per base while in range (max 3 bases/day)
 
 Season
   → Monthly reset on 1st: base ownership resets, season points reset

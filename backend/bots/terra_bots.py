@@ -366,7 +366,7 @@ def run_team_follower(run: BotRun, token: str, player: dict, bases: list[dict], 
     tokens  = player.get("capture_tokens", 0)
     premium = player.get("is_premium", False)
 
-    # Fortify teammate's bases (earns +20 pts each)
+    # Fortify teammate's bases (earns +10 pts each)
     teammate_bases = [
         b for b in bases
         if b.get("team_id") == team_id

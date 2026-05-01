@@ -12,12 +12,14 @@ import { supabase } from "../services/supabase";
 
 const MIN_ACCURACY_M = 200;  // accept up to 200m accuracy for map display (GPS is poor indoors)
 const BROADCAST_INTERVAL_MS = 3000;
+const MIN_STORE_DIST_M = 10; // skip Zustand update if moved < 10m (reduces noise re-renders)
 
 export function useLocation(cityId: string | undefined) {
   const setUserLocation = useGameStore((s) => s.setUserLocation);
   const player = useGameStore((s) => s.player);
   const team = useGameStore((s) => s.team);
   const lastBroadcast = useRef(0);
+  const lastStored = useRef<{ lat: number; lon: number } | null>(null);
   const squadChannel = useRef<RealtimeChannel | null>(null);
   // Ref so the location callback always reads the latest player without re-subscribing
   const playerRef = useRef(player);
@@ -57,7 +59,15 @@ export function useLocation(cityId: string | undefined) {
           const { latitude, longitude, accuracy } = loc.coords;
           if (accuracy && accuracy > MIN_ACCURACY_M) return;  // low accuracy — skip
 
-          setUserLocation(latitude, longitude);
+          // Skip store update if position barely changed (reduces re-renders from GPS noise)
+          const prev = lastStored.current;
+          const moved = prev
+            ? Math.sqrt((latitude - prev.lat) ** 2 + (longitude - prev.lon) ** 2) * 111320
+            : Infinity;
+          if (moved >= MIN_STORE_DIST_M) {
+            lastStored.current = { lat: latitude, lon: longitude };
+            setUserLocation(latitude, longitude, accuracy ?? undefined);
+          }
 
           // Broadcast to squad channel (throttled, only if already subscribed)
           const now = Date.now();

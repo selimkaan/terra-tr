@@ -24,10 +24,12 @@ def find_corridors(bases: list[dict]) -> list[list[dict]]:
     if not bases:
         return []
 
-    # Group by team
+    # Group by team (or by solo player when no team)
     by_team: dict[str, list[dict]] = {}
     for b in bases:
-        tid = b.get("team_id")
+        tid = b.get("team_id") or (
+            f"solo:{b['captured_by']}" if b.get("captured_by") else None
+        )
         if tid:
             by_team.setdefault(tid, []).append(b)
 
@@ -67,11 +69,11 @@ def find_corridors(bases: list[dict]) -> list[list[dict]]:
 
 def corridor_multiplier(component_size: int) -> float:
     if component_size >= 4:
-        return 1.35
+        return 2.00
     elif component_size == 3:
-        return 1.20
+        return 1.60
     elif component_size == 2:
-        return 1.10
+        return 1.25
     return 1.0
 
 

@@ -21,7 +21,7 @@ export default {
           "Terra uses your location to detect nearby bases and track movement during captures.",
         NSLocationWhenInUseUsageDescription:
           "Terra uses your location to show nearby bases on the map.",
-UIBackgroundModes: ["location", "fetch"],
+        UIBackgroundModes: ["location", "fetch"],
         ITSAppUsesNonExemptEncryption: false,
       },
     },
@@ -57,7 +57,6 @@ UIBackgroundModes: ["location", "fetch"],
       ],
       "expo-router",
       "expo-notifications",
-      "expo-dev-client",
     ],
     extra: {
       supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,

@@ -1,12 +1,26 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import bases, capture, teams, chat, leaderboard, players, friends, admin, visit
+from app.routers import bases, capture, teams, chat, leaderboard, players, friends, admin, visit, battles
+from app.database import get_db
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Pre-warm the Supabase connection pool so the first real request isn't slow.
+    try:
+        get_db().table("cities").select("id").limit(1).execute()
+    except Exception:
+        pass
+    yield
+
 
 app = FastAPI(
     title="Terra API",
     description="GPS territory war game — city-scale capture mechanics",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -26,6 +40,7 @@ app.include_router(leaderboard.router, prefix="/v1/leaderboard", tags=["leaderbo
 app.include_router(friends.router,     prefix="/v1/friends",     tags=["friends"])
 app.include_router(visit.router,       prefix="/v1/visit",       tags=["visit"])
 app.include_router(admin.router,       prefix="/v1/admin",       tags=["admin"])
+app.include_router(battles.router,     prefix="/v1/battles",     tags=["battles"])
 
 
 @app.get("/health")
