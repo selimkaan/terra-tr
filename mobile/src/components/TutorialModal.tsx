@@ -12,6 +12,7 @@ import {
   StyleSheet,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import * as C from "../theme/colors";
 
 interface Props {
   visible: boolean;
@@ -38,7 +39,7 @@ const SECTIONS: Section[] = [
   {
     icon: "🪙",
     title: "Capture Tokens",
-    body: "You have 5 capture tokens per day — each capture costs 1. Tokens reset every morning. Use them on the highest-value targets first.\n\nPremium: unlimited capture tokens.",
+    body: "You have 5 capture tokens per day — each capture costs 1. Tokens reset at local midnight. Use them on the highest-value targets first.\n\nPremium players get 20 tokens per day.",
   },
   {
     icon: "📈",
@@ -56,9 +57,29 @@ const SECTIONS: Section[] = [
     body: "Hold a base for 7 consecutive days and it becomes a Stronghold — a visual upgrade visible to everyone on the map.\n\nStrongholds are high-value targets: the first player to break one earns an extra +20 pts on top of the normal capture bonus. Defend them hard.",
   },
   {
+    icon: "👑",
+    title: "King of the Hill",
+    body: "Each season, 2–3 bases in your city are randomly chosen as King of the Hill. They glow gold on the map and earn 2× the normal capture bonus — but they can never be fortified. Anyone can take them at any time during the capture window. They change every season reset.\n\nKOTH bases also earn 2× passive pts/hr. After capture there's a 1-hour cooldown before it can be taken again.",
+  },
+  {
+    icon: "🌟",
+    title: "Lucky Base",
+    body: "Every day at 08:00, one random uncaptured base in your city becomes the Lucky Base. It glows with a star aura on the map and earns 3× the normal capture bonus. First come, first served — once someone captures it, the bonus is claimed for the day.",
+  },
+  {
+    icon: "👻",
+    title: "Ghost Bases",
+    body: "If a player hasn't been active for 7+ days, their bases turn into Ghost Bases — dimmed on the map with a ghost icon. Ghost bases cost 0 capture tokens to take. Easy pickings for anyone walking by.",
+  },
+  {
+    icon: "🎯",
+    title: "Bounties",
+    body: "When a player holds 5 or more bases, they get a bounty. Their bases show a red ring on the map. Capturing a bounty base earns +15 bonus points for each base the holder has above 4. A player with 8 bases means +60 bonus per capture. Take them down.",
+  },
+  {
     icon: "💰",
     title: "Passive Earnings",
-    body: "You earn points every hour for each base you hold — no need to be there.\n\nBase rate: 2 pts/hr per base. Each consecutive day you hold a base adds +1 pt/hr on top — so a base held 5 days running earns 7 pts/hr.\n\nBases within 1000m of each other form a corridor and multiply the base rate:\n\n1 base → 2 pts/hr\n2 connected → ×1.25 per base\n3 connected → ×1.60 per base\n4+ connected → ×2.00 per base\n\nNo limit to corridor size. Applies to solo players and teams equally.",
+    body: "You earn points every hour for each base you hold — no need to be there.\n\nBase rate: 2 pts/hr per base. Each consecutive day you hold a base adds +1 pt/hr on top — capped at +7 — so a base held 7+ days running earns 9 pts/hr.\n\nBases within 1000m of each other form a corridor and multiply the base rate:\n\n1 base → 2 pts/hr\n2 connected → ×1.25 per base\n3 connected → ×1.60 per base\n4+ connected → ×2.00 per base\n\nNo limit to corridor size. Applies to solo players and teams equally.",
   },
   {
     icon: "👥",
@@ -73,12 +94,17 @@ const SECTIONS: Section[] = [
   {
     icon: "🦶",
     title: "Visit Bonus",
-    body: "Walk within 30 m of any held base and tap Visit to earn +10 pts on arrival, then +1 pt/hr while you stay. Works on your own bases, teammate bases, and locked enemy bases.\n\nPremium: visit (and fortify) start automatically — no tap needed.\n\nMax 3 unique bases per day.",
+    body: "Walk within 30 m of any held base and tap Visit to earn +10 pts on arrival, then +3 pts/hr passively until someone captures the base. No need to stay nearby — just register once by walking there.\n\nWorks on your own bases, teammate bases, and locked enemy bases.\n\nPremium: visit starts automatically on range entry.\n\nMax 3 unique bases per day.",
+  },
+  {
+    icon: "🌅",
+    title: "Daily Active Bonus",
+    body: "Your first action of the day — capture, fortify, or visit — earns a +25 pts daily bonus on top of the normal reward. Show up every day to collect it.",
   },
   {
     icon: "🏆",
     title: "Season & Trophies",
-    body: "Each month is a season. On the 1st, all bases reset to neutral and season points reset to zero. The top team earns the District Champions trophy — a permanent badge on every team member's profile. XP and personal achievements never reset.",
+    body: "Each month is a season. On the 1st, all bases reset to neutral and season points reset to zero. The top team earns the District Champions trophy — a permanent badge on every team member's profile.\n\nEnd-of-season awards: most captures, longest hold, biggest corridor, most distance walked, most fortifications.\n\nKing of the Hill bases are re-rolled each season. Total points and personal achievements never reset.",
   },
 ];
 
@@ -124,7 +150,7 @@ export default function TutorialModal({ visible, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#0D0D0D" },
+  root: { flex: 1, backgroundColor: C.BG_PRIMARY },
 
   header: {
     flexDirection: "row",
@@ -133,10 +159,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "#1E1E1E",
+    borderBottomColor: C.DIVIDER,
   },
   headerTitle: {
-    color: "#FFFFFF",
+    color: C.TEXT_PRIMARY,
     fontSize: 18,
     fontWeight: "700",
     letterSpacing: 1,
@@ -146,12 +172,12 @@ const styles = StyleSheet.create({
     right: 20,
     padding: 4,
   },
-  closeTxt: { color: "#666", fontSize: 18 },
+  closeTxt: { color: C.TEXT_TERTIARY, fontSize: 18 },
 
   scroll: { padding: 20, paddingBottom: 40 },
 
   tagline: {
-    color: "#4CAF50",
+    color: C.BRAND_GREEN,
     fontSize: 13,
     fontWeight: "700",
     letterSpacing: 3,
@@ -159,7 +185,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   intro: {
-    color: "#AAAAAA",
+    color: C.TEXT_SECONDARY,
     fontSize: 14,
     lineHeight: 22,
     textAlign: "center",
@@ -167,7 +193,7 @@ const styles = StyleSheet.create({
   },
 
   card: {
-    backgroundColor: "#141414",
+    backgroundColor: C.BG_CARD,
     borderWidth: 1,
     borderColor: "#222",
     borderRadius: 14,
@@ -181,11 +207,11 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   cardIcon: { fontSize: 22 },
-  cardTitle: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
-  cardBody: { color: "#AAAAAA", fontSize: 14, lineHeight: 21 },
+  cardTitle: { color: C.TEXT_PRIMARY, fontSize: 15, fontWeight: "700" },
+  cardBody: { color: C.TEXT_SECONDARY, fontSize: 14, lineHeight: 21 },
 
   gotItBtn: {
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     borderRadius: 14,
     paddingVertical: 16,
     alignItems: "center",

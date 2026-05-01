@@ -3,9 +3,12 @@ import {
   View, Text, StyleSheet, Pressable, FlatList, TextInput,
   Alert, ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform
 } from "react-native";
-import * as Clipboard from "expo-clipboard";
+// expo-clipboard requires a dev build — use Alert as fallback in Expo Go
+let Clipboard: { setStringAsync?: (s: string) => Promise<boolean> } = {};
+try { Clipboard = require("expo-clipboard"); } catch {}
 import { teamsApi, TeamDetail, JoinRequest } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
+import * as C from "../theme/colors";
 
 export default function TeamScreen() {
   const player = useGameStore((s) => s.player);
@@ -17,7 +20,7 @@ export default function TeamScreen() {
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [newTeamName, setNewTeamName] = useState("");
-  const [newTeamColor, setNewTeamColor] = useState("#4CAF50");
+  const [newTeamColor, setNewTeamColor] = useState(C.BRAND_GREEN);
 
   // Clipboard feedback
   const [codeCopied, setCodeCopied] = useState(false);
@@ -115,7 +118,11 @@ export default function TeamScreen() {
   };
 
   const handleCopyCode = async (code: string) => {
-    await Clipboard.setStringAsync(code);
+    try {
+      if (Clipboard.setStringAsync) {
+        await Clipboard.setStringAsync(code);
+      }
+    } catch {}
     setCodeCopied(true);
     setTimeout(() => setCodeCopied(false), 2000);
   };
@@ -140,7 +147,7 @@ export default function TeamScreen() {
     ]);
   };
 
-  if (loading) return <ActivityIndicator color="#4CAF50" style={{ flex: 1, backgroundColor: "#0D0D0D" }} />;
+  if (loading) return <ActivityIndicator color={C.BRAND_GREEN} style={{ flex: 1, backgroundColor: C.BG_PRIMARY }} />;
 
   if (!player?.team_id) {
     return (
@@ -164,14 +171,14 @@ export default function TeamScreen() {
             <TextInput
               style={styles.input}
               placeholder="Team name"
-              placeholderTextColor="#666"
+              placeholderTextColor={C.TEXT_TERTIARY}
               value={newTeamName}
               onChangeText={setNewTeamName}
               maxLength={24}
             />
             <Text style={styles.label}>Color</Text>
             <View style={styles.colorPicker}>
-              {["#4CAF50", "#2196F3", "#FF5733", "#FFD700", "#9C27B0"].map((c) => (
+              {[C.BRAND_GREEN, "#2196F3", "#FF5733", C.GOLD, "#9C27B0"].map((c) => (
                 <Pressable
                   key={c}
                   style={[
@@ -200,7 +207,7 @@ export default function TeamScreen() {
               <TextInput
                 style={[styles.input, { flex: 1, letterSpacing: 4, fontSize: 20, fontWeight: "700" }]}
                 placeholder="ABC123"
-                placeholderTextColor="#444"
+                placeholderTextColor={C.BORDER}
                 value={codeInput}
                 onChangeText={(t) => { setCodeInput(t.toUpperCase()); setCodePreview(null); }}
                 maxLength={6}
@@ -321,67 +328,67 @@ export default function TeamScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0D0D0D", paddingTop: 56, paddingHorizontal: 20 },
+  container: { flex: 1, backgroundColor: C.BG_PRIMARY, paddingTop: 56, paddingHorizontal: 20 },
   teamHeader: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 4 },
   bigDot: { width: 20, height: 20, borderRadius: 10 },
-  title: { color: "#FFF", fontSize: 24, fontWeight: "800" },
-  subtitle: { color: "#888", fontSize: 14, marginBottom: 20 },
+  title: { color: C.TEXT_PRIMARY, fontSize: 24, fontWeight: "800" },
+  subtitle: { color: C.TEXT_SECONDARY, fontSize: 14, marginBottom: 20 },
   statsRow: { flexDirection: "row", gap: 16, marginBottom: 24 },
   stat: {
-    flex: 1, backgroundColor: "#1A1A1A", borderRadius: 12,
+    flex: 1, backgroundColor: C.BG_ELEVATED, borderRadius: 12,
     padding: 16, alignItems: "center",
   },
-  statVal: { color: "#4CAF50", fontSize: 22, fontWeight: "700" },
-  statLabel: { color: "#888", fontSize: 12, marginTop: 2 },
-  sectionTitle: { color: "#FFF", fontSize: 16, fontWeight: "700", marginBottom: 8 },
+  statVal: { color: C.BRAND_GREEN, fontSize: 22, fontWeight: "700" },
+  statLabel: { color: C.TEXT_SECONDARY, fontSize: 12, marginTop: 2 },
+  sectionTitle: { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "700", marginBottom: 8 },
   memberRow: {
     flexDirection: "row", justifyContent: "space-between",
-    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#1A1A1A",
+    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.BG_ELEVATED,
   },
-  memberName: { color: "#FFF", fontSize: 15 },
-  memberBases: { color: "#666", fontSize: 12, marginTop: 2 },
-  memberPts: { color: "#888", fontSize: 14 },
-  btn: { backgroundColor: "#4CAF50", borderRadius: 12, paddingVertical: 14, alignItems: "center" },
-  btnDanger: { backgroundColor: "#C62828" },
-  btnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  memberName: { color: C.TEXT_PRIMARY, fontSize: 15 },
+  memberBases: { color: C.TEXT_TERTIARY, fontSize: 12, marginTop: 2 },
+  memberPts: { color: C.TEXT_SECONDARY, fontSize: 14 },
+  btn: { backgroundColor: C.BRAND_GREEN, borderRadius: 12, paddingVertical: 14, alignItems: "center" },
+  btnDanger: { backgroundColor: C.RED },
+  btnText: { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "700" },
   createForm: { gap: 12 },
   input: {
-    backgroundColor: "#1A1A1A", borderRadius: 10, padding: 14,
-    color: "#FFF", fontSize: 16,
+    backgroundColor: C.BG_ELEVATED, borderRadius: 10, padding: 14,
+    color: C.TEXT_PRIMARY, fontSize: 16,
   },
-  label: { color: "#888", fontSize: 13, marginTop: 4 },
+  label: { color: C.TEXT_SECONDARY, fontSize: 13, marginTop: 4 },
   colorPicker: { flexDirection: "row", gap: 12 },
   colorDot: { width: 32, height: 32, borderRadius: 16 },
-  colorDotSelected: { borderWidth: 3, borderColor: "#FFF" },
-  cancelText: { color: "#888", textAlign: "center", paddingVertical: 8 },
+  colorDotSelected: { borderWidth: 3, borderColor: C.TEXT_PRIMARY },
+  cancelText: { color: C.TEXT_SECONDARY, textAlign: "center", paddingVertical: 8 },
   btnSecondary: { backgroundColor: "#1E3A1E" },
   codePreview: {
     flexDirection: "row", alignItems: "center", gap: 12,
-    backgroundColor: "#1A1A1A", borderRadius: 12, padding: 14,
+    backgroundColor: C.BG_ELEVATED, borderRadius: 12, padding: 14,
   },
   codeCard: {
-    backgroundColor: "#1A1A1A", borderRadius: 12, padding: 16,
-    marginTop: 24, borderWidth: 1, borderColor: "#2A2A2A",
+    backgroundColor: C.BG_ELEVATED, borderRadius: 12, padding: 16,
+    marginTop: 24, borderWidth: 1, borderColor: C.BORDER,
   },
-  codeLabel: { color: "#888", fontSize: 12, marginBottom: 4 },
+  codeLabel: { color: C.TEXT_SECONDARY, fontSize: 12, marginBottom: 4 },
   codeValue: {
-    color: "#4CAF50", fontSize: 32, fontWeight: "800",
+    color: C.BRAND_GREEN, fontSize: 32, fontWeight: "800",
     letterSpacing: 6,
   },
-  codeSub: { color: "#555", fontSize: 12, marginTop: 8 },
+  codeSub: { color: C.NEUTRAL, fontSize: 12, marginTop: 8 },
   requestRow: {
     flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#1A1A1A",
+    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.BG_ELEVATED,
   },
   requestActions: { flexDirection: "row", gap: 8 },
   approveBtn: {
     backgroundColor: "#1E3A1E", borderRadius: 8,
     paddingHorizontal: 16, paddingVertical: 7,
   },
-  approveBtnText: { color: "#4CAF50", fontSize: 14, fontWeight: "700" },
+  approveBtnText: { color: C.BRAND_GREEN, fontSize: 14, fontWeight: "700" },
   denyBtn: {
-    backgroundColor: "#2A1A1A", borderRadius: 8,
+    backgroundColor: C.RED_BG, borderRadius: 8,
     paddingHorizontal: 16, paddingVertical: 7,
   },
-  denyBtnText: { color: "#C62828", fontSize: 14, fontWeight: "700" },
+  denyBtnText: { color: C.RED, fontSize: 14, fontWeight: "700" },
 });

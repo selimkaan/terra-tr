@@ -6,9 +6,11 @@ import {
   Pressable,
   FlatList,
   ActivityIndicator,
+  Modal,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { notificationsApi, Notification } from "../services/api";
+import * as C from "../theme/colors";
 
 interface Props {
   visible: boolean;
@@ -46,8 +48,6 @@ export default function ActivityFeed({ visible, onClose }: Props) {
       .catch(() => {});
   };
 
-  if (!visible) return null;
-
   const actionEmoji = (type: string) => {
     switch (type) {
       case "base_captured":  return "🏴";
@@ -76,10 +76,12 @@ export default function ActivityFeed({ visible, onClose }: Props) {
   };
 
   return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
-      <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
-        <Text style={styles.close}>✕</Text>
-      </Pressable>
+    <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose} />
+      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+        <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
+          <Text style={styles.close}>✕</Text>
+        </Pressable>
       <View style={styles.header}>
         <Text style={styles.title}>Activity</Text>
         <View style={styles.headerRight}>
@@ -92,7 +94,7 @@ export default function ActivityFeed({ visible, onClose }: Props) {
       </View>
 
       {loading ? (
-        <ActivityIndicator color="#888" style={{ marginTop: 24 }} />
+        <ActivityIndicator color={C.TEXT_SECONDARY} style={{ marginTop: 24 }} />
       ) : notifications.length === 0 ? (
         <Text style={styles.empty}>
           No activity yet — capture a base to get started!
@@ -117,16 +119,21 @@ export default function ActivityFeed({ visible, onClose }: Props) {
         />
       )}
     </View>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+  },
   sheet: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 20,
@@ -141,11 +148,11 @@ const styles = StyleSheet.create({
     paddingRight: 24,
   },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 16 },
-  title: { color: "#FFF", fontSize: 18, fontWeight: "700" },
-  close: { color: "#666", fontSize: 18, fontWeight: "600" },
-  markRead: { color: "#4CAF50", fontSize: 13, fontWeight: "600" },
+  title: { color: C.TEXT_PRIMARY, fontSize: 18, fontWeight: "700" },
+  close: { color: C.TEXT_TERTIARY, fontSize: 18, fontWeight: "600" },
+  markRead: { color: C.BRAND_GREEN, fontSize: 13, fontWeight: "600" },
   empty: {
-    color: "#555",
+    color: C.NEUTRAL,
     textAlign: "center",
     paddingVertical: 24,
     fontSize: 14,
@@ -159,7 +166,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   rowUnread: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     marginHorizontal: -4,
     paddingHorizontal: 4,
     borderRadius: 8,
@@ -167,11 +174,11 @@ const styles = StyleSheet.create({
   emoji: { fontSize: 20, marginTop: 2 },
   rowContent: { flex: 1 },
   rowTitle: {
-    color: "#FFF",
+    color: C.TEXT_PRIMARY,
     fontSize: 14,
     fontWeight: "600",
     marginBottom: 2,
   },
-  rowBody: { color: "#888", fontSize: 13, lineHeight: 18 },
-  rowTime: { color: "#555", fontSize: 12, marginTop: 2 },
+  rowBody: { color: C.TEXT_SECONDARY, fontSize: 13, lineHeight: 18 },
+  rowTime: { color: C.NEUTRAL, fontSize: 12, marginTop: 2 },
 });

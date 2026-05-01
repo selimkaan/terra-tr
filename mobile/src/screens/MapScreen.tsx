@@ -3,7 +3,8 @@
  * Full Mapbox map in dev build. Fallback list view in Expo Go.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, View, Text, Pressable, Alert, FlatList, Vibration } from "react-native";
+import { StyleSheet, View, Text, Pressable, Alert, FlatList, Vibration, Modal } from "react-native";
+import * as C from "../theme/colors";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
@@ -39,7 +40,7 @@ try {
   // Running in Expo Go — use fallback
 }
 
-const NEUTRAL_COLOR = "#555555";
+const NEUTRAL_COLOR = C.NEUTRAL;
 
 function friendlyError(msg: string): string {
   if (/gps inconsistency|location changed too quickly/i.test(msg))
@@ -235,8 +236,9 @@ export default function MapScreen() {
       // Show post-first-capture celebration if not yet completed
       const currentStep = useGameStore.getState().ftueStep;
       if (currentStep < 4 && !useGameStore.getState().player?.ftue_completed) setFtueStep(4);
+      const dailyBonusMsg = res.daily_bonus > 0 ? ` (+${res.daily_bonus} daily bonus!)` : "";
       const bonusMsg = res.points_awarded > 0
-        ? `+${res.points_awarded} capture bonus!`
+        ? `+${res.points_awarded} capture bonus!${dailyBonusMsg}`
         : "Ownership transferred — bonus already claimed today.";
       // Find nearest next capturable base for suggestion
       const updatedBases = useGameStore.getState().bases;
@@ -658,18 +660,24 @@ export default function MapScreen() {
       }
     }
 
-    // Solo player corridors
-    if (!player?.team_id && player?.id) {
-      const solo = bases.filter((b) => b.captured_by === player.id);
-      for (let i = 0; i < solo.length; i++) {
-        for (let j = i + 1; j < solo.length; j++) {
-          const a = solo[i], bx = solo[j];
+    // Solo player corridors — all solo players (no team_id, but has captured_by)
+    const bySolo = new Map<string, Base[]>();
+    for (const b of bases) {
+      if (b.team_id || !b.captured_by) continue; // skip team bases and neutral
+      const arr = bySolo.get(b.captured_by) ?? [];
+      arr.push(b);
+      bySolo.set(b.captured_by, arr);
+    }
+    for (const [, soloBases] of bySolo) {
+      for (let i = 0; i < soloBases.length; i++) {
+        for (let j = i + 1; j < soloBases.length; j++) {
+          const a = soloBases[i], bx = soloBases[j];
           if (distM(a, bx) <= CORRIDOR_RADIUS) {
-            const size = teamCorridorMap.get(a.id)?.size ?? 2;
-            const soloColor = player?.color ?? "#4CAF50";
+            const size = allTeamsCorridorMap.get(a.id)?.size ?? 2;
+            const soloColor = a.team_color ?? C.BRAND_GREEN;
             lineFeatures.push({
               type: "Feature",
-              id: `corridor-solo-${i}-${j}`,
+              id: `corridor-solo-${a.id}-${bx.id}`,
               geometry: { type: "LineString", coordinates: [[a.lon, a.lat], [bx.lon, bx.lat]] },
               properties: { color: soloColor, component_size: size },
             });
@@ -677,7 +685,7 @@ export default function MapScreen() {
             if (ring.length) {
               zoneFeatures.push({
                 type: "Feature",
-                id: `zone-solo-${i}-${j}`,
+                id: `zone-solo-${a.id}-${bx.id}`,
                 geometry: { type: "Polygon", coordinates: [ring] },
                 properties: { color: soloColor, component_size: size },
               });
@@ -691,7 +699,7 @@ export default function MapScreen() {
       lines: { type: "FeatureCollection" as const, features: lineFeatures },
       zones: { type: "FeatureCollection" as const, features: zoneFeatures },
     };
-  }, [bases, player?.team_id, player?.id, player?.color, allTeamsCorridorMap, teamCorridorMap]);
+  }, [bases, player?.team_id, player?.id, allTeamsCorridorMap]);
 
   const geoJsonCorridors = corridorFeatures.lines;
   const geoJsonCorridorZones = corridorFeatures.zones;
@@ -839,14 +847,16 @@ export default function MapScreen() {
     </Pressable>
   );
 
-  const risingSheet = risingVisible && (
-    <View style={[styles.risingSheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
-      <View style={styles.risingHeader}>
-        <Text style={styles.risingTitle}>Rising Targets</Text>
-        <Pressable onPress={() => setRisingVisible(false)} hitSlop={12}>
-          <Text style={styles.risingClose}>✕</Text>
-        </Pressable>
-      </View>
+  const risingSheet = (
+    <Modal transparent animationType="slide" visible={risingVisible} onRequestClose={() => setRisingVisible(false)}>
+      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }} onPress={() => setRisingVisible(false)} />
+      <View style={[styles.risingSheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+        <View style={styles.risingHeader}>
+          <Text style={styles.risingTitle}>Rising Targets</Text>
+          <Pressable onPress={() => setRisingVisible(false)} hitSlop={12}>
+            <Text style={styles.risingClose}>✕</Text>
+          </Pressable>
+        </View>
       <Text style={styles.risingSub}>Enemy-held · highest bounty first · walk times</Text>
       <FlatList
         data={risingBases}
@@ -880,6 +890,7 @@ export default function MapScreen() {
         ListEmptyComponent={<Text style={styles.risingEmpty}>No enemy-held bases — you're dominating</Text>}
       />
     </View>
+    </Modal>
   );
 
   const anonBanner = !player?.username && (
@@ -914,7 +925,7 @@ export default function MapScreen() {
             >
               <View style={[
                 styles.dot,
-                { backgroundColor: b.is_koth ? "#FFA500" : (b.team_color ?? NEUTRAL_COLOR) },
+                { backgroundColor: b.team_color ?? NEUTRAL_COLOR },
               ]} />
               <View style={styles.baseInfo}>
                 <Text style={styles.baseName}>
@@ -994,8 +1005,7 @@ export default function MapScreen() {
       properties: {
         id: b.id,
         name: b.name,
-        // KOTH bases use gold; otherwise use team color or neutral.
-        color: b.is_koth ? "#FFA500" : (b.team_color ?? NEUTRAL_COLOR),
+        color: b.team_color ?? NEUTRAL_COLOR,
         is_stronghold: b.is_stronghold,
         in_corridor: corridorBaseIds.has(b.id),
         corridor_size: allTeamsCorridorMap.get(b.id)?.size ?? 0,
@@ -1167,9 +1177,9 @@ export default function MapScreen() {
             style={{
               fillColor: ["get", "color"],
               fillOpacity: ["case",
-                [">=", ["get", "component_size"], 4], 0.18,
-                ["==", ["get", "component_size"], 3], 0.13,
-                0.08,
+                [">=", ["get", "component_size"], 4], 0.22,
+                ["==", ["get", "component_size"], 3], 0.16,
+                0.10,
               ],
             }}
           />
@@ -1180,9 +1190,9 @@ export default function MapScreen() {
           <MapboxGL.LineLayer
             id="fortified-zigzag"
             style={{
-              lineColor: "#7B8CDE",
+              lineColor: C.FORTIFY_BLUE,
               lineWidth: ["interpolate", ["linear"], ["zoom"], 11, 1, 14, 1.8, 17, 2.5],
-              lineOpacity: ["interpolate", ["linear"], ["zoom"], 11, 0.5, 13, 0.85, 17, 1.0],
+              lineOpacity: ["interpolate", ["linear"], ["zoom"], 11, 0.65, 13, 0.85, 17, 1.0],
               lineCap: "butt",
               lineJoin: "miter",
             }}
@@ -1277,10 +1287,10 @@ export default function MapScreen() {
               circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 2, 13, 10, 15, 16, 17, 20],
               circleColor: ["get", "color"],
               // Ghost bases render at low opacity; all others at full opacity.
-              circleOpacity: ["case", ["==", ["get", "is_ghost"], true], 0.4, 0.85],
+              circleOpacity: ["case", ["==", ["get", "is_ghost"], true], 0.4, 0.92],
               circleStrokeWidth: ["interpolate", ["linear"], ["zoom"], 10, 0.5, 14, 1.5, 16, 2],
               circleStrokeColor: "#FFFFFF",
-              circleStrokeOpacity: ["case", ["==", ["get", "is_ghost"], true], 0.15, 0.4],
+              circleStrokeOpacity: ["case", ["==", ["get", "is_ghost"], true], 0.15, 0.6],
             }}
           />
           {/* Lucky base pulsing glow — larger, lower opacity star-yellow ring */}
@@ -1319,6 +1329,28 @@ export default function MapScreen() {
             }}
           />
         </MapboxGL.ShapeSource>
+
+        {/* KOTH crown and Lucky star markers — rendered as native views above circles */}
+        {bases.filter((b) => b.is_koth).map((b) => (
+          <MapboxGL.MarkerView
+            key={`koth-${b.id}`}
+            id={`koth-${b.id}`}
+            coordinate={[b.lon, b.lat]}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
+            <Text style={styles.kothMarker}>👑</Text>
+          </MapboxGL.MarkerView>
+        ))}
+        {bases.filter((b) => b.is_lucky).map((b) => (
+          <MapboxGL.MarkerView
+            key={`lucky-${b.id}`}
+            id={`lucky-${b.id}`}
+            coordinate={[b.lon, b.lat]}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
+            <Text style={styles.luckyMarker}>⭐</Text>
+          </MapboxGL.MarkerView>
+        ))}
       </MapboxGL.MapView>
 
       {hudTokens}
@@ -1472,19 +1504,19 @@ export default function MapScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0D0D0D", paddingTop: 56 },
+  container: { flex: 1, backgroundColor: C.BG_PRIMARY, paddingTop: 56 },
   map: { flex: 1 },
   hud: {
     position: "absolute",
     top: 56,
     right: 16,
-    backgroundColor: "rgba(0,0,0,0.8)",
-    borderRadius: 12,
+    backgroundColor: "rgba(6,6,6,0.92)",
+    borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,
     minWidth: 130,
     borderWidth: 1,
-    borderColor: "#222",
+    borderColor: C.BRAND_GREEN + "22",
   },
   hudRow: {
     flexDirection: "row",
@@ -1492,49 +1524,49 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 3,
   },
-  hudLabel: { color: "#888", fontSize: 11, fontWeight: "500" },
+  hudLabel: { color: C.TEXT_SECONDARY, fontSize: 11, fontWeight: "500" },
   hudLabelTappable: { color: "#AAAAAA" },
-  hudValue: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
-  hudDivider: { height: 1, backgroundColor: "#1E1E1E", marginVertical: 2 },
+  hudValue: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
+  hudDivider: { height: 1, backgroundColor: C.BRAND_GREEN + "15", marginVertical: 2 },
   tutorialBtn: {
     position: "absolute",
     bottom: 52,
     left: 16,
-    backgroundColor: "rgba(0,0,0,0.7)",
+    backgroundColor: "rgba(6,6,6,0.88)",
     borderRadius: 20,
     width: 34,
     height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: C.BORDER,
   },
   tutorialBtnText: { color: "#AAAAAA", fontSize: 16, fontWeight: "700" },
-  hudCountdown: { color: "#666", fontSize: 11, marginTop: 1 },
+  hudCountdown: { color: C.TEXT_TERTIARY, fontSize: 11, marginTop: 1 },
   risingBtn: {
     position: "absolute",
     bottom: 52,
     right: 16,
-    backgroundColor: "rgba(0,0,0,0.7)",
+    backgroundColor: "rgba(26,10,0,0.88)",
     borderRadius: 20,
     width: 34,
     height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: C.ORANGE + "44",
   },
   risingBtnText: { fontSize: 18 },
   risingSheet: {
     position: "absolute",
     bottom: 0, left: 0, right: 0,
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 20,
   },
   risingHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 },
-  risingTitle: { color: "#FFF", fontSize: 18, fontWeight: "700" },
+  risingTitle: { color: "#FFF", fontSize: 20, fontWeight: "700" },
   risingClose: { color: "#666", fontSize: 18 },
   risingSub: { color: "#666", fontSize: 12, marginBottom: 12 },
   risingRow: {
@@ -1543,16 +1575,16 @@ const styles = StyleSheet.create({
   },
   risingName: { color: "#FFF", fontSize: 15, fontWeight: "600" },
   risingMeta: { color: "#666", fontSize: 12, marginTop: 2 },
-  risingBonus: { color: "#FFD700", fontSize: 16, fontWeight: "700", marginRight: 8 },
+  risingBonus: { color: C.GOLD, fontSize: 16, fontWeight: "700", marginRight: 8 },
   risingGoBtn: {
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  risingGoBtnText: { color: "#FFF", fontSize: 13, fontWeight: "700" },
+  risingGoBtnText: { color: "#000", fontSize: 13, fontWeight: "700" },
   risingEmpty: { color: "#555", textAlign: "center", paddingVertical: 20 },
-  fallbackTitle: { color: "#FFF", fontSize: 22, fontWeight: "800", paddingHorizontal: 20, marginBottom: 4 },
+  fallbackTitle: { color: "#FFF", fontSize: 24, fontWeight: "800", paddingHorizontal: 20, marginBottom: 4 },
   fallbackSub: { color: "#666", fontSize: 13, paddingHorizontal: 20, marginBottom: 16 },
   baseRow: {
     flexDirection: "row",
@@ -1565,7 +1597,7 @@ const styles = StyleSheet.create({
   },
   dot: { width: 12, height: 12, borderRadius: 6 },
   baseInfo: { flex: 1 },
-  baseName: { color: "#FFF", fontSize: 15, fontWeight: "600" },
+  baseName: { color: "#FFF", fontSize: 16, fontWeight: "600" },
   baseMeta: { color: "#888", fontSize: 13, marginTop: 2 },
   locked: { fontSize: 16 },
   empty: { color: "#555", textAlign: "center", marginTop: 48, fontSize: 15 },
@@ -1596,42 +1628,42 @@ const styles = StyleSheet.create({
     position: "absolute",
     bottom: 52,
     left: 58,
-    backgroundColor: "rgba(0,0,0,0.7)",
+    backgroundColor: "rgba(6,6,6,0.88)",
     borderRadius: 20,
     width: 34,
     height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: C.BORDER,
   },
   activityBtnText: { fontSize: 18 },
   sessionBtn: {
     position: "absolute",
     bottom: 52,
     left: 100,
-    backgroundColor: "rgba(0,0,0,0.7)",
+    backgroundColor: "rgba(6,6,6,0.88)",
     borderRadius: 20,
     width: 34,
     height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: C.BORDER,
   },
   sessionBtnText: { fontSize: 18 },
   plannerBtn: {
     position: "absolute",
     bottom: 52,
     left: 142,
-    backgroundColor: "rgba(0,0,0,0.7)",
+    backgroundColor: "rgba(6,6,6,0.88)",
     borderRadius: 20,
     width: 34,
     height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: C.BORDER,
   },
   plannerBtnText: { fontSize: 18 },
   liveStatsBar: {
@@ -1639,16 +1671,16 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(0,0,0,0.88)",
+    backgroundColor: "rgba(6,6,6,0.95)",
     flexDirection: "row",
     paddingVertical: 10,
     paddingHorizontal: 16,
     borderTopWidth: 1,
-    borderTopColor: "#222",
+    borderTopColor: C.BRAND_GREEN + "33",
   },
   liveStat: { flex: 1, alignItems: "center" },
-  liveStatVal: { color: "#FFF", fontSize: 16, fontWeight: "800" },
-  liveStatLabel: { color: "#666", fontSize: 10, marginTop: 1 },
+  liveStatVal: { color: "#FFF", fontSize: 18, fontWeight: "800" },
+  liveStatLabel: { color: C.TEXT_TERTIARY, fontSize: 10, marginTop: 1 },
   liveStatDiv: { width: 1, height: 24, backgroundColor: "#333", alignSelf: "center" },
   baseRowLost: {
     borderLeftWidth: 3,
@@ -1670,27 +1702,29 @@ const styles = StyleSheet.create({
     borderBottomWidth: 20,
     borderLeftColor: "transparent",
     borderRightColor: "transparent",
-    borderBottomColor: "#4CAF50",
+    borderBottomColor: C.BRAND_GREEN,
     marginBottom: -6,
   },
   playerPuckDot: {
     width: 12,
     height: 12,
     borderRadius: 6,
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     borderWidth: 2,
     borderColor: "#FFF",
   },
+  kothMarker: { fontSize: 22, textAlign: "center" },
+  luckyMarker: { fontSize: 22, textAlign: "center" },
   navCard: {
     position: "absolute",
     top: 240,
     left: 16,
     right: 16,
-    backgroundColor: "rgba(10,10,10,0.95)",
+    backgroundColor: "rgba(0,20,10,0.95)",
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: "#4CAF5055",
+    borderColor: C.BRAND_GREEN + "44",
   },
   navCardClose: { position: "absolute", top: 10, right: 12, zIndex: 1, padding: 4 },
   navCardCloseText: { color: "#666", fontSize: 16, fontWeight: "600" },
@@ -1699,13 +1733,13 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     alignItems: "center",
     justifyContent: "center",
   },
   navArrowText: { color: "#FFF", fontSize: 28, fontWeight: "800" },
   navCardTopText: { flex: 1, paddingRight: 24 },
-  navCardNextStep: { color: "#FFF", fontSize: 15, fontWeight: "700" },
+  navCardNextStep: { color: "#FFF", fontSize: 16, fontWeight: "700" },
   navCardDist: { color: "#888", fontSize: 13, marginTop: 2 },
   navCardStats: {
     flexDirection: "row",
@@ -1714,7 +1748,7 @@ const styles = StyleSheet.create({
     gap: 4,
     marginBottom: 6,
   },
-  navCardStat: { color: "#AAA", fontSize: 12, fontWeight: "600" },
+  navCardStat: { color: C.TEXT_SECONDARY, fontSize: 12, fontWeight: "600" },
   navCardStatDot: { color: "#444", fontSize: 12 },
-  navCardDest: { color: "#4CAF50", fontSize: 13, fontWeight: "700" },
+  navCardDest: { color: C.BRAND_GREEN, fontSize: 13, fontWeight: "700" },
 });

@@ -120,6 +120,7 @@ _ERROR_CODE_TO_HTTP = {
     "neutral":          400,
     "already_fortified": 400,
     "koth_no_fortify":  400,
+    "koth_cooldown":    400,
 }
 
 
@@ -251,6 +252,7 @@ def start_capture(
         "outcome":               data["outcome"],
         "points_awarded":        data["points_awarded"],
         "bonus_already_claimed": data["bonus_already_claimed"],
+        "daily_bonus":           data.get("daily_bonus", 0),
         "base_id":               body.base_id,
         "is_lucky":              data.get("is_lucky", False),
         "is_koth":               data.get("is_koth", False),

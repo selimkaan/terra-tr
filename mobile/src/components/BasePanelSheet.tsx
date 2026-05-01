@@ -17,6 +17,7 @@ import {
   Alert,
   ActivityIndicator,
 } from "react-native";
+import * as C from "../theme/colors";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Base, basesApi, BaseHistoryEntry } from "../services/api";
 import { distanceM } from "../utils/geo";
@@ -131,15 +132,18 @@ export default function BasePanelSheet({
   const FIRST_CAPTURE_DAILY_BONUS = 25; // added on top for the first capturer each day
   const HOLD_PTS_BASE = 2; // base pts per hour for holding
 
-  // Total pts the first capturer earns today: base value + daily bonus
+  // Total pts the first capturer earns today: (base value + daily bonus + stronghold) × multiplier + bounty
   const baseCaptureValue = base.capture_bonus_pts ?? CAPTURE_BONUS_PTS;
-  const totalCaptureBonus = baseCaptureValue + FIRST_CAPTURE_DAILY_BONUS;
+  const baseBeforeMult = baseCaptureValue + FIRST_CAPTURE_DAILY_BONUS + (base.is_stronghold ? 20 : 0);
+  const captureMultiplier = base.is_koth ? 2 : base.is_lucky ? 3 : 1;
+  const totalCaptureBonus = baseBeforeMult * captureMultiplier + (base.bounty_bonus ?? 0);
 
   // What an attacker would earn after capturing (consecutive_days resets to 0)
-  const holdingPtsPerHr = Math.round(HOLD_PTS_BASE * corridorMult);
+  const kothPassiveMult = base.is_koth ? 2 : 1;
+  const holdingPtsPerHr = Math.round(HOLD_PTS_BASE * corridorMult * kothPassiveMult);
 
-  // What the current holder actually earns this hour (includes days bonus)
-  const holderPtsPerHr = holdingPtsPerHr + base.consecutive_days;
+  // What the current holder actually earns this hour (includes days bonus, capped at 7)
+  const holderPtsPerHr = holdingPtsPerHr + Math.min(base.consecutive_days, 7);
 
   // Owner label
   const ownerLabel = isOwned
@@ -155,7 +159,7 @@ export default function BasePanelSheet({
     : "Neutral";
 
   // What the attacker would earn per hour AFTER capturing (consecutive_days resets to 0)
-  const attackerHoldPtsPerHr = Math.round(HOLD_PTS_BASE * 1.0); // no corridor for attacker yet
+  const attackerHoldPtsPerHr = Math.round(HOLD_PTS_BASE * 1.0 * kothPassiveMult); // no corridor for attacker yet
 
   return (
     <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
@@ -186,19 +190,19 @@ export default function BasePanelSheet({
             {base.is_ghost && (
               <View style={[styles.badge, styles.badgeGhost]}>
                 <Text style={styles.badgeIcon}>👻</Text>
-                <Text style={styles.badgeText}>Ghost Base — 0 tokens</Text>
+                <Text style={styles.badgeText}>Ghost Base: 0 tokens</Text>
               </View>
             )}
-            {base.is_lucky && (
+            {base.is_lucky && !base.is_koth && (
               <View style={[styles.badge, styles.badgeLucky]}>
                 <Text style={styles.badgeIcon}>⭐</Text>
-                <Text style={styles.badgeText}>Lucky Base — 3× points!</Text>
+                <Text style={styles.badgeText}>Lucky Base: 3× capture pts (+{baseBeforeMult * 3})</Text>
               </View>
             )}
             {base.is_koth && (
               <View style={[styles.badge, styles.badgeKoth]}>
                 <Text style={styles.badgeIcon}>👑</Text>
-                <Text style={styles.badgeText}>King of the Hill — 5× points!</Text>
+                <Text style={styles.badgeText}>King of the Hill: 2× capture pts (+{baseBeforeMult * 2})</Text>
               </View>
             )}
             {base.has_bounty && (
@@ -261,8 +265,10 @@ export default function BasePanelSheet({
             <>
               <View style={styles.pointsBox}>
                 <Text style={[styles.pointsVal, styles.pointsGray]}>+{totalCaptureBonus}</Text>
-                <Text style={styles.pointsLabel}>capture bonus</Text>
-                <Text style={[styles.pointsDaysNote, { color: "#666" }]}>🔒 fortified today</Text>
+                <Text style={styles.pointsLabel}>
+                  {captureMultiplier > 1 ? `capture (${captureMultiplier}×)` : "capture bonus"}
+                </Text>
+                <Text style={[styles.pointsDaysNote, { color: C.TEXT_TERTIARY }]}>🔒 fortified today</Text>
               </View>
               <View style={styles.pointsDivider} />
               <View style={styles.pointsBox}>
@@ -274,7 +280,7 @@ export default function BasePanelSheet({
               <View style={styles.pointsBox}>
                 <Text style={[styles.pointsVal, { color: "#BB86FC" }]}>+10</Text>
                 <Text style={[styles.pointsLabel, { color: "#BB86FC" }]}>visit now!</Text>
-                <Text style={styles.pointsDaysNote}>then +1 pt/hr</Text>
+                <Text style={styles.pointsDaysNote}>then +3 pts/hr</Text>
               </View>
             </>
           ) : !isOwned ? (
@@ -282,8 +288,14 @@ export default function BasePanelSheet({
             <>
               <View style={styles.pointsBox}>
                 <Text style={styles.pointsVal}>+{totalCaptureBonus}</Text>
-                <Text style={styles.pointsLabel}>capture bonus</Text>
-                <Text style={styles.pointsDaysNote}>+{FIRST_CAPTURE_DAILY_BONUS} daily included</Text>
+                <Text style={styles.pointsLabel}>
+                  {captureMultiplier > 1 ? `capture (${captureMultiplier}×)` : "capture bonus"}
+                </Text>
+                <Text style={styles.pointsDaysNote}>
+                  {captureMultiplier > 1
+                    ? `${baseCaptureValue}+${FIRST_CAPTURE_DAILY_BONUS} × ${captureMultiplier}`
+                    : `incl. +${FIRST_CAPTURE_DAILY_BONUS} daily`}
+                </Text>
               </View>
               <View style={styles.pointsDivider} />
               <View style={styles.pointsBox}>
@@ -299,13 +311,13 @@ export default function BasePanelSheet({
                 <Text style={[styles.pointsVal, styles.pointsGreen]}>+{holderPtsPerHr}</Text>
                 <Text style={styles.pointsLabel}>pts/hr (holding)</Text>
                 {base.consecutive_days > 0 && (
-                  <Text style={styles.pointsDaysNote}>+{base.consecutive_days} from {base.consecutive_days}d held</Text>
+                  <Text style={styles.pointsDaysNote}>+{Math.min(base.consecutive_days, 7)} from {base.consecutive_days}d held</Text>
                 )}
               </View>
               <View style={styles.pointsDivider} />
               <View style={styles.pointsBox}>
                 <Text style={[styles.pointsVal, styles.pointsGreen]}>+10</Text>
-                <Text style={styles.pointsLabel}>visit (+1/hr)</Text>
+                <Text style={styles.pointsLabel}>visit (+3/hr)</Text>
               </View>
               <View style={styles.pointsDivider} />
               <View style={styles.pointsBox}>
@@ -330,7 +342,7 @@ export default function BasePanelSheet({
           <View style={styles.fortifiedExplainer}>
             <Text style={styles.fortifiedExplainerTitle}>🔒 Fortified today</Text>
             <Text style={styles.fortifiedExplainerBody}>
-              You can't capture this base today, but you can still visit to earn points. Walk within 30m and tap Visit — you'll earn +10 pts on arrival, then +1 pt/hr until someone else captures it.
+              You can't capture this base today, but you can still visit to earn points. Walk within 30m and tap Visit — you'll earn +10 pts on arrival, then +3 pts/hr until someone else captures it.
             </Text>
             <Text style={styles.fortifiedExplainerTomorrow}>
               Try to capture it tomorrow morning before {base.captured_by_username ?? "the holder"} fortifies again.
@@ -435,7 +447,7 @@ export default function BasePanelSheet({
               {inRange && (
                 isVisiting ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Visiting — +1 pt/hr until captured</Text>
+                    <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
                   </View>
                 ) : isPremium ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
@@ -443,7 +455,7 @@ export default function BasePanelSheet({
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
-                    <Text style={styles.btnText}>Visit (+10 pts, then +1 pt/hr until captured)</Text>
+                    <Text style={styles.btnText}>Visit (+10 pts, then +3 pts/hr until captured)</Text>
                   </Pressable>
                 )
               )}
@@ -454,16 +466,16 @@ export default function BasePanelSheet({
               {/* Primary action: VISIT */}
               {isVisiting ? (
                 <View style={[styles.btn, styles.btnVisiting]}>
-                  <Text style={styles.btnText}>Visiting — +1 pt/hr until captured</Text>
+                  <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
                 </View>
               ) : inRange ? (
                 isPremium ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Auto-visiting — +10 pts then +1 pt/hr</Text>
+                    <Text style={styles.btnText}>Auto-visiting — +10 pts then +3 pts/hr</Text>
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
-                    <Text style={styles.btnText}>Visit (+10 pts, then +1 pt/hr until captured)</Text>
+                    <Text style={styles.btnText}>Visit (+10 pts, then +3 pts/hr until captured)</Text>
                   </Pressable>
                 )
               ) : (
@@ -477,13 +489,11 @@ export default function BasePanelSheet({
             // ── Capturable (in range or out) ──────────────────────────────────
             <>
               <View style={styles.dailyBonusBanner}>
-                <Text style={styles.dailyBonusTitle}>⚡ Daily First Capture Bonus — +{FIRST_CAPTURE_DAILY_BONUS} pts</Text>
+                <Text style={styles.dailyBonusTitle}>⚡ Daily First Capture Bonus: +{FIRST_CAPTURE_DAILY_BONUS} pts</Text>
                 <Text style={styles.dailyBonusBody}>
-                  {`First to capture this today earns +${baseCaptureValue} base value + ${FIRST_CAPTURE_DAILY_BONUS} daily bonus = `}
-                  <Text style={styles.dailyBonusTotal}>{`+${totalCaptureBonus} pts`}</Text>
                   {isNeutral
-                    ? ". Neutral bases hold at 50 — capture it to start the clock."
-                    : ". Value rises +10 each day this base stays in enemy hands."}
+                    ? "Neutral bases hold at 50: capture it to start the clock."
+                    : "Value rises +10 each day this base stays in enemy hands."}
                 </Text>
               </View>
               <View style={styles.capturedTodayBox}>
@@ -522,7 +532,7 @@ export default function BasePanelSheet({
               {base.captured_by && inRange && (
                 isVisiting ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Visiting — +1 pt/hr until captured</Text>
+                    <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
                   </View>
                 ) : isPremium ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
@@ -530,7 +540,7 @@ export default function BasePanelSheet({
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
-                    <Text style={styles.btnText}>Visit (+10 pts, then +1 pt/hr until captured)</Text>
+                    <Text style={styles.btnText}>Visit (+10 pts, then +3 pts/hr until captured)</Text>
                   </Pressable>
                 )
               )}
@@ -596,7 +606,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingTop: 12,
@@ -606,53 +616,53 @@ const styles = StyleSheet.create({
   dragHandle: {
     width: 36,
     height: 4,
-    backgroundColor: "#444",
+    backgroundColor: C.BORDER_LIGHT,
     borderRadius: 2,
     alignSelf: "center",
     marginBottom: 12,
   },
   closeBtn: { position: "absolute", top: 20, right: 14, padding: 10, zIndex: 1 },
-  closeTxt: { color: "#666", fontSize: 18, fontWeight: "600" },
+  closeTxt: { color: C.TEXT_TERTIARY, fontSize: 18, fontWeight: "600" },
   // paddingRight: 44 reserves space so the base name doesn't run under the ✕ button
   header: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 8, paddingRight: 44 },
   teamDot: { width: 14, height: 14, borderRadius: 7 },
-  name: { color: "#FFFFFF", fontSize: 20, fontWeight: "700", flex: 1 },
+  name: { color: "#FFFFFF", fontSize: 22, fontWeight: "700", flex: 1 },
   fortifiedBadge: { fontSize: 18 },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" },
-  meta: { color: "#AAAAAA", fontSize: 14 },
-  metaOwned: { color: "#4CAF50", fontWeight: "600" },
+  meta: { color: C.TEXT_SECONDARY, fontSize: 14 },
+  metaOwned: { color: C.BRAND_GREEN, fontWeight: "600" },
   metaBadge: {
-    backgroundColor: "#2A2A2A",
-    color: "#888",
+    backgroundColor: C.BG_CARD,
+    color: C.TEXT_SECONDARY,
     fontSize: 12,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
   },
   fortifiedTag: {
-    backgroundColor: "#1A1A2A",
-    color: "#7B8CDE",
+    backgroundColor: C.FORTIFY_BG,
+    color: C.FORTIFY_BLUE,
     fontSize: 12,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
   },
   safeTag: {
-    backgroundColor: "#1A2A1A",
-    color: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN_BG,
+    color: C.BRAND_GREEN,
     fontSize: 12,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
   },
-  distance: { color: "#666", fontSize: 13, marginBottom: 8 },
-  gpsWeak: { color: "#E67E22", fontSize: 13, marginBottom: 8 },
-  inRange: { color: "#4CAF50", fontSize: 13, marginBottom: 8 },
+  distance: { color: C.TEXT_TERTIARY, fontSize: 13, marginBottom: 8 },
+  gpsWeak: { color: C.ORANGE, fontSize: 13, marginBottom: 8 },
+  inRange: { color: C.BRAND_GREEN, fontSize: 13, marginBottom: 8 },
   corridorPill: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderWidth: 1,
     borderRadius: 20,
     paddingHorizontal: 12,
@@ -665,68 +675,70 @@ const styles = StyleSheet.create({
   corridorPillChevron: { color: "#555", fontSize: 16, lineHeight: 18 },
   pointsRow: {
     flexDirection: "row",
-    backgroundColor: "#111",
-    borderRadius: 12,
+    backgroundColor: C.BG_CARD,
+    borderRadius: 14,
     marginBottom: 16,
     overflow: "hidden",
+    borderWidth: 1,
+    borderColor: C.BORDER,
   },
   pointsBox: {
     flex: 1,
     alignItems: "center",
     paddingVertical: 12,
   },
-  pointsDivider: { width: 1, backgroundColor: "#222" },
-  pointsVal: { color: "#FFD700", fontSize: 20, fontWeight: "800" },
-  pointsGreen: { color: "#4CAF50" },
-  pointsGray: { color: "#555555" },
-  pointsLabel: { color: "#666", fontSize: 11, marginTop: 2 },
-  pointsDaysNote: { color: "#FFD700", fontSize: 10, marginTop: 2, opacity: 0.8 },
+  pointsDivider: { width: 1, backgroundColor: C.BORDER },
+  pointsVal: { color: C.GOLD, fontSize: 24, fontWeight: "800" },
+  pointsGreen: { color: C.BRAND_GREEN },
+  pointsGray: { color: C.TEXT_MUTED },
+  pointsLabel: { color: C.TEXT_TERTIARY, fontSize: 11, marginTop: 2 },
+  pointsDaysNote: { color: C.GOLD_DIM, fontSize: 10, marginTop: 2, opacity: 0.9 },
   actions: { gap: 8 },
   btn: {
-    borderRadius: 12,
-    paddingVertical: 15,
+    borderRadius: 14,
+    paddingVertical: 16,
     alignItems: "center",
   },
   dailyBonusBanner: {
-    backgroundColor: "#1A1500",
+    backgroundColor: C.GOLD_BG,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#FFD70044",
+    borderColor: C.GOLD + "44",
     padding: 14,
     marginBottom: 8,
   },
-  dailyBonusTitle: { color: "#FFD700", fontSize: 14, fontWeight: "700", marginBottom: 6 },
-  dailyBonusBody: { color: "#AAA", fontSize: 13, lineHeight: 19 },
-  dailyBonusTotal: { color: "#FFD700", fontWeight: "800" },
+  dailyBonusTitle: { color: C.GOLD, fontSize: 14, fontWeight: "700", marginBottom: 6 },
+  dailyBonusBody: { color: C.TEXT_SECONDARY, fontSize: 13, lineHeight: 19 },
+  dailyBonusTotal: { color: C.GOLD, fontWeight: "800" },
   capturedTodayBox: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: "#2A3A2A",
     padding: 14,
   },
-  capturedTodayTitle: { color: "#4CAF50", fontSize: 14, fontWeight: "700", marginBottom: 6 },
+  capturedTodayTitle: { color: C.BRAND_GREEN, fontSize: 14, fontWeight: "700", marginBottom: 6 },
   capturedTodayBody: { color: "#888", fontSize: 13, lineHeight: 19 },
   fortifiedExplainer: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#7B8CDE33",
+    borderColor: C.FORTIFY_BLUE + "33",
     padding: 14,
     marginBottom: 12,
   },
-  fortifiedExplainerTitle: { color: "#7B8CDE", fontSize: 14, fontWeight: "700", marginBottom: 6 },
-  fortifiedExplainerBody: { color: "#AAA", fontSize: 13, lineHeight: 19, marginBottom: 8 },
+  fortifiedExplainerTitle: { color: C.FORTIFY_BLUE, fontSize: 14, fontWeight: "700", marginBottom: 6 },
+  fortifiedExplainerBody: { color: C.TEXT_SECONDARY, fontSize: 13, lineHeight: 19, marginBottom: 8 },
   fortifiedExplainerTomorrow: { color: "#888", fontSize: 12, lineHeight: 17, fontStyle: "italic" },
-  btnCapture: { backgroundColor: "#4CAF50" },
-  btnCapturing: { backgroundColor: "#1A3A1A", borderWidth: 1, borderColor: "#4CAF50" },
-  btnFortify: { backgroundColor: "#3A4A8A" },
-  btnFortifying: { backgroundColor: "#1A2040", borderWidth: 1, borderColor: "#3A4A8A" },
-  btnVisit: { backgroundColor: "#5A3A8A" },
-  btnVisiting: { backgroundColor: "#2A1A4A", borderWidth: 1, borderColor: "#5A3A8A" },
-  btnOwned: { backgroundColor: "#111", borderWidth: 1, borderColor: "#333" },
-  btnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
-  btnTextMuted: { color: "#666", fontSize: 14 },
+  btnCapture: { backgroundColor: C.BRAND_GREEN },
+  btnCapturing: { backgroundColor: C.BRAND_GREEN_BG, borderWidth: 1, borderColor: C.BRAND_GREEN },
+  btnFortify: { backgroundColor: C.FORTIFY_BLUE },
+  btnFortifying: { backgroundColor: C.FORTIFY_BG, borderWidth: 1, borderColor: C.FORTIFY_BLUE },
+  btnVisit: { backgroundColor: C.PURPLE_DIM },
+  btnVisiting: { backgroundColor: C.PURPLE_BG, borderWidth: 1, borderColor: C.PURPLE },
+  btnOwned: { backgroundColor: C.BG_CARD, borderWidth: 1, borderColor: C.BORDER_LIGHT },
+  btnText: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
+  btnTextMuted: { color: C.TEXT_TERTIARY, fontSize: 14 },
   tokenNote: { color: "#888", fontSize: 12, textAlign: "center", marginBottom: 6 },
   modalBackdrop: {
     flex: 1,
@@ -759,23 +771,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   badgeGhost: {
-    backgroundColor: "#1A1A1A",
-    borderColor: "#444444",
+    backgroundColor: C.BG_ELEVATED,
+    borderColor: C.BORDER_LIGHT,
   },
   badgeLucky: {
-    backgroundColor: "#1A1500",
-    borderColor: "#FFD70066",
+    backgroundColor: C.GOLD_BG,
+    borderColor: C.GOLD + "66",
   },
   badgeKoth: {
-    backgroundColor: "#1A1200",
-    borderColor: "#FFA50066",
+    backgroundColor: C.ORANGE_BG,
+    borderColor: C.ORANGE + "66",
   },
   badgeBounty: {
-    backgroundColor: "#1A0A00",
-    borderColor: "#FF660066",
+    backgroundColor: C.RED_BG,
+    borderColor: C.RED + "44",
   },
   badgeIcon: { fontSize: 14 },
-  badgeText: { fontSize: 12, fontWeight: "600", color: "#CCCCCC" },
+  badgeText: { fontSize: 12, fontWeight: "600", color: C.TEXT_PRIMARY },
   // Secondary action buttons (history / name)
   secondaryActions: {
     flexDirection: "row",
@@ -784,21 +796,21 @@ const styles = StyleSheet.create({
   },
   secondaryBtn: {
     flex: 1,
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 10,
     paddingVertical: 10,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: C.BORDER,
   },
   secondaryBtnNav: { borderColor: "#4CAF5044" },
-  secondaryBtnText: { color: "#AAAAAA", fontSize: 13, fontWeight: "600" },
+  secondaryBtnText: { color: C.TEXT_SECONDARY, fontSize: 13, fontWeight: "600" },
   // History section
   historySection: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#222",
+    borderColor: C.BORDER,
     padding: 14,
     marginBottom: 12,
   },
@@ -820,16 +832,16 @@ const styles = StyleSheet.create({
     borderBottomColor: "#1A1A1A",
   },
   historyAction: { fontSize: 13, minWidth: 90 },
-  historyPlayer: { color: "#DDD", fontSize: 13, fontWeight: "600" },
+  historyPlayer: { color: C.TEXT_PRIMARY, fontSize: 13, fontWeight: "600" },
   historyDate: { color: "#666", fontSize: 11, marginTop: 1 },
-  historyPts: { color: "#FFD700", fontSize: 13, fontWeight: "700" },
+  historyPts: { color: C.GOLD, fontSize: 13, fontWeight: "700" },
   // Name base modal
   nameModal: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 24,
@@ -838,17 +850,17 @@ const styles = StyleSheet.create({
   nameModalTitle: { color: "#FFF", fontSize: 20, fontWeight: "800", marginBottom: 6 },
   nameModalSub: { color: "#888", fontSize: 13, lineHeight: 19, marginBottom: 16 },
   nameInput: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_INPUT,
     borderRadius: 10,
     padding: 14,
     color: "#FFF",
     fontSize: 16,
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: C.BORDER_LIGHT,
     marginBottom: 12,
   },
   nameSaveBtn: {
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     borderRadius: 12,
     paddingVertical: 15,
     alignItems: "center",

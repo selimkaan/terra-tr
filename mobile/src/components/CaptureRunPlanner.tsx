@@ -15,11 +15,13 @@ import {
   ActivityIndicator,
   ScrollView,
   Alert,
+  Modal,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Constants from "expo-constants";
 import { Base } from "../services/api";
 import { distanceM } from "../utils/geo";
+import * as C from "../theme/colors";
 
 const MAPBOX_TOKEN = Constants.expoConfig?.extra?.mapboxToken as string;
 
@@ -143,8 +145,6 @@ export default function CaptureRunPlanner({
     return () => { cancelled = true; };
   }, [selected, playerLat, playerLon]);
 
-  if (!visible) return null;
-
   const totalPts = selected.reduce(
     (sum, b) => sum + (b.capture_bonus_pts ?? 50) + 25,
     0
@@ -152,11 +152,15 @@ export default function CaptureRunPlanner({
 
   const startDisabled = loading || !routeInfo;
 
+  if (!visible) return null;
+
   return (
-    <View style={styles.sheet}>
-      <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
-        <Text style={styles.closeText}>✕</Text>
-      </Pressable>
+    <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose} />
+      <View style={styles.sheet}>
+        <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
+          <Text style={styles.closeText}>✕</Text>
+        </Pressable>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -172,7 +176,7 @@ export default function CaptureRunPlanner({
         {selected.length > 0 && (
           <View style={styles.routeSummary}>
             {loading ? (
-              <ActivityIndicator color="#4CAF50" />
+              <ActivityIndicator color={C.BRAND_GREEN} />
             ) : routeInfo ? (
               <View style={styles.routeStats}>
                 <View style={styles.routeStat}>
@@ -195,7 +199,7 @@ export default function CaptureRunPlanner({
                 </View>
                 <View style={styles.routeStatDiv} />
                 <View style={styles.routeStat}>
-                  <Text style={[styles.routeStatVal, { color: "#FFD700" }]}>
+                  <Text style={[styles.routeStatVal, { color: C.GOLD }]}>
                     +{totalPts}
                   </Text>
                   <Text style={styles.routeStatLabel}>pts</Text>
@@ -271,16 +275,21 @@ export default function CaptureRunPlanner({
         />
       </ScrollView>
     </View>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+  },
   sheet: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingTop: 20,
@@ -291,22 +300,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   closeBtn: { position: "absolute", top: 16, right: 16, zIndex: 1 },
-  closeText: { color: "#666", fontSize: 18, fontWeight: "600" },
-  title: { color: "#FFF", fontSize: 20, fontWeight: "800", marginBottom: 4 },
-  sub: { color: "#888", fontSize: 13, marginBottom: 16, lineHeight: 18 },
+  closeText: { color: C.TEXT_TERTIARY, fontSize: 18, fontWeight: "600" },
+  title: { color: C.TEXT_PRIMARY, fontSize: 20, fontWeight: "800", marginBottom: 4 },
+  sub: { color: C.TEXT_SECONDARY, fontSize: 13, marginBottom: 16, lineHeight: 18 },
   routeSummary: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     padding: 14,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: "#4CAF5033",
+    borderColor: C.BRAND_GREEN + "33",
   },
   routeStats: { flexDirection: "row", marginBottom: 12 },
   routeStat: { flex: 1, alignItems: "center" },
-  routeStatVal: { color: "#FFF", fontSize: 16, fontWeight: "800" },
-  routeStatLabel: { color: "#666", fontSize: 10, marginTop: 2 },
-  routeStatDiv: { width: 1, height: 28, backgroundColor: "#333" },
+  routeStatVal: { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "800" },
+  routeStatLabel: { color: C.TEXT_TERTIARY, fontSize: 10, marginTop: 2 },
+  routeStatDiv: { width: 1, height: 28, backgroundColor: C.BORDER_LIGHT },
   selectedList: { gap: 6, marginBottom: 12 },
   selectedRow: {
     flexDirection: "row",
@@ -317,15 +326,15 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     alignItems: "center",
     justifyContent: "center",
   },
-  selectedNumText: { color: "#FFF", fontSize: 12, fontWeight: "700" },
-  selectedName: { flex: 1, color: "#CCC", fontSize: 14 },
-  selectedPts: { color: "#FFD700", fontSize: 13, fontWeight: "700" },
+  selectedNumText: { color: C.TEXT_PRIMARY, fontSize: 12, fontWeight: "700" },
+  selectedName: { flex: 1, color: C.TEXT_PRIMARY, fontSize: 14 },
+  selectedPts: { color: C.GOLD, fontSize: 13, fontWeight: "700" },
   startBtn: {
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: "center",
@@ -333,9 +342,9 @@ const styles = StyleSheet.create({
   startBtnDisabled: {
     opacity: 0.4,
   },
-  startBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  startBtnText: { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "700" },
   listHeader: {
-    color: "#888",
+    color: C.TEXT_SECONDARY,
     fontSize: 12,
     fontWeight: "600",
     marginBottom: 8,
@@ -352,7 +361,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   baseRowSelected: {
-    backgroundColor: "#0A2A0A",
+    backgroundColor: C.BRAND_GREEN_BG,
     borderRadius: 8,
   },
   emptyCircle: {
@@ -366,12 +375,12 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     alignItems: "center",
     justifyContent: "center",
   },
-  checkText: { color: "#FFF", fontSize: 12, fontWeight: "700" },
-  baseName: { color: "#FFF", fontSize: 14, fontWeight: "600" },
-  baseMeta: { color: "#888", fontSize: 12, marginTop: 2 },
-  empty: { color: "#555", textAlign: "center", paddingVertical: 20 },
+  checkText: { color: C.TEXT_PRIMARY, fontSize: 12, fontWeight: "700" },
+  baseName: { color: C.TEXT_PRIMARY, fontSize: 14, fontWeight: "600" },
+  baseMeta: { color: C.TEXT_SECONDARY, fontSize: 12, marginTop: 2 },
+  empty: { color: C.NEUTRAL, textAlign: "center", paddingVertical: 20 },
 });

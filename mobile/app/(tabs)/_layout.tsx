@@ -1,5 +1,6 @@
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as C from "../../src/theme/colors";
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>["name"];
 
@@ -19,13 +20,13 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: "#0D0D0D",
-          borderTopColor: "#1A1A1A",
+          backgroundColor: C.BG_PRIMARY,
+          borderTopColor: C.BRAND_GREEN + "15",
           height: 80,
           paddingBottom: 12,
         },
-        tabBarActiveTintColor: "#4CAF50",
-        tabBarInactiveTintColor: "#666",
+        tabBarActiveTintColor: C.BRAND_GREEN,
+        tabBarInactiveTintColor: C.TEXT_TERTIARY,
       }}
     >
       <Tabs.Screen
@@ -49,7 +50,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="leaderboard"
         options={{
-          title: "Board",
+          title: "Rank",
           tabBarIcon: ({ focused, color }) => (
             <Ionicons name={focused ? "trophy" : "trophy-outline"} size={24} color={color} />
           ),

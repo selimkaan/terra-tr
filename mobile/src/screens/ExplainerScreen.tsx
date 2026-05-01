@@ -23,6 +23,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { router } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Theme from "../theme/colors";
 
 export const EXPLAINER_SEEN_KEY = "terra_explainer_seen";
 import {
@@ -736,7 +737,7 @@ function ProgressBar({ scene, total }: { scene: number; total: number }) {
 }
 const pb = StyleSheet.create({
   row:    { flexDirection: "row", gap: 3, paddingHorizontal: 20, paddingTop: 12 },
-  seg:    { flex: 1, height: 2.5, borderRadius: 2, backgroundColor: "#333" },
+  seg:    { flex: 1, height: 2.5, borderRadius: 2, backgroundColor: Theme.BORDER_LIGHT },
   done:   { backgroundColor: C.green },
   active: { backgroundColor: C.white },
 });
@@ -865,7 +866,7 @@ const s = StyleSheet.create({
     letterSpacing: 0.3,
   },
   sceneSub: {
-    color: "#666",
+    color: Theme.TEXT_TERTIARY,
     fontSize: 14,
     textAlign: "center",
   },
@@ -873,12 +874,12 @@ const s = StyleSheet.create({
     alignSelf: "center",
     marginTop: 6,
     marginBottom: 0,
-    backgroundColor: "#1A1A1A",
+    backgroundColor: Theme.BG_ELEVATED,
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: Theme.BORDER,
     height: 28,
     justifyContent: "center",
   },
@@ -889,7 +890,7 @@ const s = StyleSheet.create({
     letterSpacing: 2,
   },
   counter: {
-    color: "#333",
+    color: Theme.BORDER_LIGHT,
     fontSize: 11,
     textAlign: "center",
     paddingBottom: 14,
@@ -1034,7 +1035,7 @@ const s = StyleSheet.create({
     fontWeight: "800",
   },
   watchAgainText: {
-    color: "#888",
+    color: Theme.TEXT_SECONDARY,
     fontSize: 14,
     fontWeight: "600",
   },

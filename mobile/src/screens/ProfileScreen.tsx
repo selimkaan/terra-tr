@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { playersApi, PlayerStats, friendsApi, battlesApi, titlesApi, awardsApi, Friend, Battle, TitleInfo, SeasonAward } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
 import { supabase } from "../services/supabase";
+import * as C from "../theme/colors";
 
 // Module-level caches — persist across tab switches, cleared on logout.
 const STATS_TTL_MS   = 2 * 60 * 1000;  // 2 min
@@ -19,12 +20,12 @@ const COLOR_PALETTE = [
   "#039BE5", "#3F51B5", "#8E24AA", "#E91E63",
 ];
 
-function xpToLevel(xp: number): { level: number; progress: number; nextXp: number } {
-  const level = Math.floor(Math.sqrt(xp / 100)) + 1;
+function ptsToLevel(pts: number): { level: number; progress: number; nextXp: number } {
+  const level = Math.floor(Math.sqrt(pts / 100)) + 1;
   const currentThreshold = Math.pow(level - 1, 2) * 100;
   const nextThreshold = Math.pow(level, 2) * 100;
-  const progress = (xp - currentThreshold) / (nextThreshold - currentThreshold);
-  return { level, progress: Math.min(progress, 1), nextXp: nextThreshold - xp };
+  const progress = (pts - currentThreshold) / (nextThreshold - currentThreshold);
+  return { level, progress: Math.min(progress, 1), nextXp: nextThreshold - pts };
 }
 
 export default function ProfileScreen() {
@@ -296,10 +297,10 @@ export default function ProfileScreen() {
   };
 
   if (!player) {
-    return <ActivityIndicator color="#4CAF50" style={{ flex: 1, backgroundColor: "#0D0D0D" }} />;
+    return <ActivityIndicator color={C.BRAND_GREEN} style={{ flex: 1, backgroundColor: C.BG_PRIMARY }} />;
   }
 
-  const { level, progress, nextXp } = xpToLevel(player.xp);
+  const { level, progress, nextXp } = ptsToLevel(player.total_points);
   const isPremium = player.is_premium ?? false;
 
   return (
@@ -375,13 +376,13 @@ export default function ProfileScreen() {
         </View>
       )}
 
-      {/* XP level */}
+      {/* Level — based on total_points */}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Level {level}</Text>
         <View style={styles.xpBar}>
           <View style={[styles.xpFill, { width: `${progress * 100}%` }]} />
         </View>
-        <Text style={styles.cardSub}>{nextXp.toLocaleString()} XP to Level {level + 1}</Text>
+        <Text style={styles.cardSub}>{nextXp.toLocaleString()} pts to Level {level + 1}</Text>
       </View>
 
       {/* Stats grid */}
@@ -390,7 +391,7 @@ export default function ProfileScreen() {
           { label: "All-time captures", val: stats ? stats.all_time_captures : "—" },
           { label: "Season points", val: player.season_points.toLocaleString() },
           { label: "Total points", val: player.total_points.toLocaleString() },
-          { label: "XP", val: player.xp.toLocaleString() },
+          { label: "Distance walked", val: stats ? `${(stats.distance_walked_m / 1000).toFixed(1)} km` : "—" },
         ].map((s) => (
           <View key={s.label} style={styles.statCard}>
             <Text style={styles.statVal}>{s.val}</Text>
@@ -408,14 +409,14 @@ export default function ProfileScreen() {
         return (
           <View key={b.id} style={[styles.card, { marginBottom: 12 }]}>
             <Text style={[styles.cardTitle, { fontSize: 15 }]}>⚔️ {typeLabel} Challenge</Text>
-            <Text style={{ color: "#888", fontSize: 13, marginTop: 4, marginBottom: 10 }}>
+            <Text style={{ color: C.TEXT_SECONDARY, fontSize: 13, marginTop: 4, marginBottom: 10 }}>
               {initiator?.name ?? "Someone"} challenged you
             </Text>
             {/* Participants preview */}
             {b.participants.map((p) => (
               <View key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                <View style={[styles.colorSwatch, { width: 8, height: 8, borderRadius: 4, backgroundColor: p.color ?? "#666" }]} />
-                <Text style={{ color: p.is_initiator ? "#FFF" : "#AAA", fontSize: 13 }}>
+                <View style={[styles.colorSwatch, { width: 8, height: 8, borderRadius: 4, backgroundColor: p.color ?? C.TEXT_TERTIARY }]} />
+                <Text style={{ color: p.is_initiator ? C.TEXT_PRIMARY : C.TEXT_SECONDARY, fontSize: 13 }}>
                   {p.name}{p.is_initiator ? " (challenger)" : ""}
                 </Text>
               </View>
@@ -431,11 +432,11 @@ export default function ProfileScreen() {
                 </Text>
               </Pressable>
               <Pressable
-                style={[styles.addFriendBtn, { flex: 1, paddingVertical: 10, backgroundColor: "#2A1A1A" }, battleActionLoading === b.id && { opacity: 0.5 }]}
+                style={[styles.addFriendBtn, { flex: 1, paddingVertical: 10, backgroundColor: C.RED_BG }, battleActionLoading === b.id && { opacity: 0.5 }]}
                 onPress={() => handleDeclineBattle(b.id)}
                 disabled={battleActionLoading === b.id}
               >
-                <Text style={[styles.addFriendBtnText, { textAlign: "center", color: "#C62828" }]}>
+                <Text style={[styles.addFriendBtnText, { textAlign: "center", color: C.RED }]}>
                   {battleActionLoading === b.id ? "…" : "Decline"}
                 </Text>
               </Pressable>
@@ -450,7 +451,7 @@ export default function ProfileScreen() {
         <TextInput
           style={[styles.input, { flex: 1 }]}
           placeholder="Add by username"
-          placeholderTextColor="#555"
+          placeholderTextColor={C.NEUTRAL}
           value={addFriendInput}
           onChangeText={setAddFriendInput}
           autoCapitalize="none"
@@ -464,7 +465,7 @@ export default function ProfileScreen() {
         </Pressable>
       </View>
 
-      {friendsLoading && <ActivityIndicator color="#4CAF50" style={{ marginBottom: 16 }} />}
+      {friendsLoading && <ActivityIndicator color={C.BRAND_GREEN} style={{ marginBottom: 16 }} />}
 
       {/* Incoming friend requests — need our action */}
       {incomingRequests.map((f) => {
@@ -473,7 +474,7 @@ export default function ProfileScreen() {
           <View key={f.id} style={styles.friendRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.friendName}>{from.username}</Text>
-              <Text style={{ color: "#888", fontSize: 12 }}>Wants to be friends</Text>
+              <Text style={{ color: C.TEXT_SECONDARY, fontSize: 12 }}>Wants to be friends</Text>
             </View>
             <Pressable
               style={[styles.addFriendBtn, { paddingVertical: 8 }, acceptLoading === f.id && { opacity: 0.5 }]}
@@ -493,7 +494,7 @@ export default function ProfileScreen() {
           <View key={f.id} style={[styles.friendRow, { opacity: 0.6 }]}>
             <View style={{ flex: 1 }}>
               <Text style={styles.friendName}>{to.username}</Text>
-              <Text style={{ color: "#888", fontSize: 12 }}>Request pending…</Text>
+              <Text style={{ color: C.TEXT_SECONDARY, fontSize: 12 }}>Request pending…</Text>
             </View>
           </View>
         );
@@ -514,9 +515,9 @@ export default function ProfileScreen() {
               <Text style={styles.friendName}>{friendPlayer.username}</Text>
               {rec && (
                 <Text style={styles.friendRecord}>
-                  <Text style={{ color: "#4CAF50" }}>{rec.w}W</Text>
+                  <Text style={{ color: C.BRAND_GREEN }}>{rec.w}W</Text>
                   {" · "}
-                  <Text style={{ color: "#C62828" }}>{rec.l}L</Text>
+                  <Text style={{ color: C.RED }}>{rec.l}L</Text>
                 </Text>
               )}
             </View>
@@ -634,12 +635,12 @@ export default function ProfileScreen() {
                         }
                       }}
                     >
-                      <View style={[styles.leagueTeamDot, { backgroundColor: fp.team_color ?? "#666" }]} />
+                      <View style={[styles.leagueTeamDot, { backgroundColor: fp.team_color ?? C.TEXT_TERTIARY }]} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.leagueTeamName}>{fp.team_name ?? fp.username}</Text>
                         <Text style={styles.leagueTeamCap}>Captain: {fp.username}</Text>
                       </View>
-                      <Text style={{ color: isSelected ? "#4CAF50" : "#444", fontSize: 18 }}>
+                      <Text style={{ color: isSelected ? C.BRAND_GREEN : C.BORDER, fontSize: 18 }}>
                         {isSelected ? "✓" : "+"}
                       </Text>
                     </Pressable>
@@ -672,7 +673,7 @@ export default function ProfileScreen() {
         <>
           <Text style={styles.sectionTitle}>Titles</Text>
           {titlesLoading ? (
-            <ActivityIndicator color="#4CAF50" style={{ marginBottom: 16 }} />
+            <ActivityIndicator color={C.BRAND_GREEN} style={{ marginBottom: 16 }} />
           ) : (
             titles.map((t) => (
               <View key={t.title} style={styles.titleRow}>
@@ -720,7 +721,7 @@ export default function ProfileScreen() {
         <>
           <Text style={styles.sectionTitle}>Awards</Text>
           {awardsLoading ? (
-            <ActivityIndicator color="#4CAF50" style={{ marginBottom: 16 }} />
+            <ActivityIndicator color={C.BRAND_GREEN} style={{ marginBottom: 16 }} />
           ) : (
             awards.map((a) => (
               <View key={a.id} style={styles.awardRow}>
@@ -789,144 +790,142 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0D0D0D", paddingTop: 56, paddingHorizontal: 20 },
+  container: { flex: 1, backgroundColor: C.BG_PRIMARY, paddingTop: 56, paddingHorizontal: 20 },
   usernameRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 20 },
-  username: { color: "#FFF", fontSize: 26, fontWeight: "800" },
-  premiumBadge: { backgroundColor: "#FFD700", borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
+  username: { color: C.TEXT_PRIMARY, fontSize: 26, fontWeight: "800" },
+  premiumBadge: { backgroundColor: C.GOLD, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
   premiumBadgeText: { color: "#000", fontSize: 10, fontWeight: "800", letterSpacing: 1 },
   premiumCard: {
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderRadius: 14,
     padding: 16,
     marginBottom: 16,
-    flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-between",
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: C.BORDER,
   },
-  premiumCardActive: { borderColor: "#FFD700", backgroundColor: "#1A1500" },
+  premiumCardActive: { borderColor: C.GOLD, backgroundColor: C.GOLD_BG },
   premiumCardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
   premiumCardLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
   premiumIcon: { fontSize: 24 },
-  premiumTitle: { color: "#FFF", fontSize: 15, fontWeight: "700" },
+  premiumTitle: { color: C.TEXT_PRIMARY, fontSize: 15, fontWeight: "700" },
   premiumFeatures: { gap: 8 },
-  premiumFeature: { color: "#AAA", fontSize: 13, lineHeight: 19 },
-  premiumBtn: { backgroundColor: "#FFD700", borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
+  premiumFeature: { color: C.TEXT_SECONDARY, fontSize: 13, lineHeight: 19 },
+  premiumBtn: { backgroundColor: C.GOLD, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
   premiumBtnText: { color: "#000", fontSize: 14, fontWeight: "800" },
-  card: { backgroundColor: "#1A1A1A", borderRadius: 14, padding: 16, marginBottom: 16 },
-  cardTitle: { color: "#FFF", fontSize: 18, fontWeight: "700", marginBottom: 4 },
-  cardSub: { color: "#888", fontSize: 13, marginTop: 2 },
+  card: { backgroundColor: C.BG_ELEVATED, borderRadius: 14, padding: 16, marginBottom: 16 },
+  cardTitle: { color: C.TEXT_PRIMARY, fontSize: 18, fontWeight: "700", marginBottom: 4 },
+  cardSub: { color: C.TEXT_SECONDARY, fontSize: 13, marginTop: 2 },
   colorHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14 },
-  colorPreview: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: "#FFF" },
+  colorPreview: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: C.TEXT_PRIMARY },
   colorRow: { flexDirection: "row", gap: 10, flexWrap: "wrap" },
   colorSwatch: { width: 36, height: 36, borderRadius: 18 },
-  colorSwatchActive: { borderWidth: 3, borderColor: "#FFFFFF" },
-  xpBar: { height: 8, backgroundColor: "#333", borderRadius: 4, overflow: "hidden" },
-  xpFill: { height: "100%", backgroundColor: "#4CAF50", borderRadius: 4 },
+  colorSwatchActive: { borderWidth: 3, borderColor: C.TEXT_PRIMARY },
+  xpBar: { height: 8, backgroundColor: C.BORDER_LIGHT, borderRadius: 4, overflow: "hidden" },
+  xpFill: { height: "100%", backgroundColor: C.BRAND_GREEN, borderRadius: 4 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginBottom: 24 },
   statCard: {
     width: "47%",
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderRadius: 12, padding: 14,
   },
-  statVal: { color: "#4CAF50", fontSize: 20, fontWeight: "700" },
-  statLabel: { color: "#888", fontSize: 12, marginTop: 2 },
-  sectionTitle: { color: "#FFF", fontSize: 16, fontWeight: "700", marginBottom: 12 },
+  statVal: { color: C.BRAND_GREEN, fontSize: 20, fontWeight: "700" },
+  statLabel: { color: C.TEXT_SECONDARY, fontSize: 12, marginTop: 2 },
+  sectionTitle: { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "700", marginBottom: 12 },
   trophyRow: {
     flexDirection: "row", gap: 12, alignItems: "center",
-    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#1A1A1A",
+    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.BG_ELEVATED,
   },
   trophyIcon: { fontSize: 28 },
-  trophyName: { color: "#FFF", fontSize: 15, fontWeight: "600" },
-  trophyDate: { color: "#888", fontSize: 12, marginTop: 2 },
+  trophyName: { color: C.TEXT_PRIMARY, fontSize: 15, fontWeight: "600" },
+  trophyDate: { color: C.TEXT_SECONDARY, fontSize: 12, marginTop: 2 },
   addFriendRow: { flexDirection: "row", gap: 10, marginBottom: 12 },
   addFriendBtn: {
-    backgroundColor: "#4CAF50", borderRadius: 10,
+    backgroundColor: C.BRAND_GREEN, borderRadius: 10,
     paddingHorizontal: 16, justifyContent: "center",
   },
-  addFriendBtnText: { color: "#FFF", fontSize: 15, fontWeight: "700" },
+  addFriendBtnText: { color: C.TEXT_PRIMARY, fontSize: 15, fontWeight: "700" },
   input: {
-    backgroundColor: "#1A1A1A", borderRadius: 10,
-    padding: 12, color: "#FFF", fontSize: 15,
+    backgroundColor: C.BG_ELEVATED, borderRadius: 10,
+    padding: 12, color: C.TEXT_PRIMARY, fontSize: 15,
   },
   friendRow: {
     flexDirection: "row", alignItems: "center",
-    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#1A1A1A",
+    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.BG_ELEVATED,
   },
-  friendName: { color: "#FFF", fontSize: 15, fontWeight: "600" },
+  friendName: { color: C.TEXT_PRIMARY, fontSize: 15, fontWeight: "600" },
   friendRecord: { fontSize: 12, marginTop: 2 },
   friendActions: { flexDirection: "row", gap: 8, alignItems: "center" },
   activeBattlePill: {
-    backgroundColor: "#1A2A1A", borderRadius: 8,
+    backgroundColor: C.BRAND_GREEN_BG, borderRadius: 8,
     paddingHorizontal: 10, paddingVertical: 5,
     borderWidth: 1, borderColor: "#2A4A2A",
   },
-  activeBattlePillText: { color: "#4CAF50", fontSize: 12, fontWeight: "600" },
+  activeBattlePillText: { color: C.BRAND_GREEN, fontSize: 12, fontWeight: "600" },
   challengeBtn: {
     backgroundColor: "#1A1530", borderRadius: 8,
     paddingHorizontal: 12, paddingVertical: 7,
     borderWidth: 1, borderColor: "#3A2A60",
   },
-  challengeBtnText: { color: "#A080FF", fontSize: 13, fontWeight: "700" },
-  emptyFriends: { color: "#555", fontSize: 13, marginBottom: 20, textAlign: "center", paddingVertical: 12 },
+  challengeBtnText: { color: C.PURPLE, fontSize: 13, fontWeight: "700" },
+  emptyFriends: { color: C.NEUTRAL, fontSize: 13, marginBottom: 20, textAlign: "center", paddingVertical: 12 },
   modalBackdrop: {
     flex: 1, backgroundColor: "rgba(0,0,0,0.7)",
     justifyContent: "flex-end",
   },
   challengeSheet: {
-    backgroundColor: "#141414", borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    backgroundColor: C.BG_CARD, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     padding: 24, paddingBottom: 40,
   },
-  challengeSheetTitle: { color: "#FFF", fontSize: 20, fontWeight: "800", marginBottom: 6 },
-  challengeSheetSub: { color: "#888", fontSize: 13, marginBottom: 20 },
+  challengeSheetTitle: { color: C.TEXT_PRIMARY, fontSize: 20, fontWeight: "800", marginBottom: 6 },
+  challengeSheetSub: { color: C.TEXT_SECONDARY, fontSize: 13, marginBottom: 20 },
   challengeTypeBtn: {
-    backgroundColor: "#1A1A1A", borderRadius: 14, padding: 16,
-    marginBottom: 10, borderWidth: 1, borderColor: "#2A2A2A",
+    backgroundColor: C.BG_ELEVATED, borderRadius: 14, padding: 16,
+    marginBottom: 10, borderWidth: 1, borderColor: C.BORDER,
   },
   challengeTypeBtnTeam:   { borderColor: "#3A2A60" },
   challengeTypeBtnLeague: { borderColor: "#1A3A2A" },
-  challengeTypeBtnTitle:  { color: "#FFF", fontSize: 16, fontWeight: "700" },
-  challengeTypeBtnSub:    { color: "#666", fontSize: 12, marginTop: 3 },
+  challengeTypeBtnTitle:  { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "700" },
+  challengeTypeBtnSub:    { color: C.TEXT_TERTIARY, fontSize: 12, marginTop: 3 },
   cancelText: { color: "#999", textAlign: "center", paddingVertical: 10, fontSize: 15 },
   leagueTeamRow: {
     flexDirection: "row", alignItems: "center", gap: 12,
-    backgroundColor: "#1A1A1A", borderRadius: 12, padding: 12, marginBottom: 8,
+    backgroundColor: C.BG_ELEVATED, borderRadius: 12, padding: 12, marginBottom: 8,
     borderWidth: 1, borderColor: "#222",
   },
-  leagueTeamRowSelected: { borderColor: "#4CAF50", backgroundColor: "#0D1A0D" },
+  leagueTeamRowSelected: { borderColor: C.BRAND_GREEN, backgroundColor: "#0D1A0D" },
   leagueTeamDot: { width: 12, height: 12, borderRadius: 6 },
-  leagueTeamName: { color: "#FFF", fontSize: 14, fontWeight: "700" },
-  leagueTeamCap:  { color: "#888", fontSize: 12, marginTop: 2 },
+  leagueTeamName: { color: C.TEXT_PRIMARY, fontSize: 14, fontWeight: "700" },
+  leagueTeamCap:  { color: C.TEXT_SECONDARY, fontSize: 12, marginTop: 2 },
   signOutBtn: {
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderRadius: 14,
     padding: 16,
     marginBottom: 8,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#3A1A1A",
+    borderColor: C.RED_BG,
   },
-  signOutBtnText: { color: "#C62828", fontSize: 15, fontWeight: "700" },
+  signOutBtnText: { color: C.RED, fontSize: 15, fontWeight: "700" },
   explainerBtn: {
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderRadius: 14,
     padding: 16,
     marginBottom: 16,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: C.BORDER,
   },
-  explainerBtnText: { color: "#4CAF50", fontSize: 15, fontWeight: "700" },
+  explainerBtnText: { color: C.BRAND_GREEN, fontSize: 15, fontWeight: "700" },
   privacyBtn: {
     alignItems: "center",
     paddingVertical: 12,
     marginBottom: 16,
   },
-  privacyBtnText: { color: "#555", fontSize: 13 },
+  privacyBtnText: { color: C.NEUTRAL, fontSize: 13 },
   // Equipped title under username
   equippedTitle: {
-    color: "#FFD700",
+    color: C.GOLD,
     fontSize: 14,
     fontStyle: "italic",
     marginTop: -14,
@@ -937,19 +936,19 @@ const styles = StyleSheet.create({
   titleRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderRadius: 12,
     padding: 14,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: C.BORDER,
     gap: 12,
   },
   titleNameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  titleName: { color: "#FFF", fontSize: 15, fontWeight: "700" },
-  titleLocked: { color: "#555" },
+  titleName: { color: C.TEXT_PRIMARY, fontSize: 15, fontWeight: "700" },
+  titleLocked: { color: C.NEUTRAL },
   equippedBadge: {
-    backgroundColor: "#FFD700",
+    backgroundColor: C.GOLD,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -957,26 +956,26 @@ const styles = StyleSheet.create({
   equippedBadgeText: { color: "#000", fontSize: 10, fontWeight: "800" },
   titleProgressBar: {
     height: 5,
-    backgroundColor: "#2A2A2A",
+    backgroundColor: C.BORDER,
     borderRadius: 3,
     overflow: "hidden",
     marginBottom: 3,
   },
   titleProgressFill: {
     height: "100%",
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     borderRadius: 3,
   },
-  titleProgressLabel: { color: "#666", fontSize: 11 },
+  titleProgressLabel: { color: C.TEXT_TERTIARY, fontSize: 11 },
   equipBtn: {
-    backgroundColor: "#1A1500",
+    backgroundColor: C.GOLD_BG,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderWidth: 1,
     borderColor: "#FFD70066",
   },
-  equipBtnText: { color: "#FFD700", fontSize: 13, fontWeight: "700" },
+  equipBtnText: { color: C.GOLD, fontSize: 13, fontWeight: "700" },
   // Awards section
   awardRow: {
     flexDirection: "row",
@@ -984,10 +983,10 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#1A1A1A",
+    borderBottomColor: C.BG_ELEVATED,
   },
   awardIcon: { fontSize: 26 },
-  awardCategory: { color: "#FFF", fontSize: 14, fontWeight: "600" },
-  awardDate: { color: "#888", fontSize: 12, marginTop: 2 },
-  awardValue: { color: "#FFD700", fontSize: 15, fontWeight: "700" },
+  awardCategory: { color: C.TEXT_PRIMARY, fontSize: 14, fontWeight: "600" },
+  awardDate: { color: C.TEXT_SECONDARY, fontSize: 12, marginTop: 2 },
+  awardValue: { color: C.GOLD, fontSize: 15, fontWeight: "700" },
 });

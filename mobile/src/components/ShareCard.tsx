@@ -11,6 +11,7 @@ import {
   Modal,
   Share,
 } from "react-native";
+import * as C from "../theme/colors";
 
 export interface ShareMoment {
   type: "first_capture" | "stronghold" | "season_champion" | "milestone_captures" | "corridor_formed";
@@ -28,11 +29,11 @@ interface Props {
 }
 
 const CARD_COLORS: Record<ShareMoment["type"], { bg: string; accent: string; emoji: string }> = {
-  first_capture:      { bg: "#0A2A0A", accent: "#4CAF50", emoji: "P" },
-  stronghold:         { bg: "#1A1500", accent: "#FFD700", emoji: "S" },
-  season_champion:    { bg: "#1A0A2A", accent: "#BB86FC", emoji: "C" },
+  first_capture:      { bg: C.BRAND_GREEN_BG, accent: C.BRAND_GREEN, emoji: "P" },
+  stronghold:         { bg: C.GOLD_BG, accent: C.GOLD, emoji: "S" },
+  season_champion:    { bg: "#1A0A2A", accent: C.PURPLE, emoji: "C" },
   milestone_captures: { bg: "#0A1A2A", accent: "#42A5F5", emoji: "M" },
-  corridor_formed:    { bg: "#1A1000", accent: "#FF9800", emoji: "K" },
+  corridor_formed:    { bg: "#1A1000", accent: C.ORANGE, emoji: "K" },
 };
 
 const CARD_EMOJI: Record<ShareMoment["type"], string> = {
@@ -121,7 +122,7 @@ const styles = StyleSheet.create({
   },
   emoji: { fontSize: 48, marginBottom: 12 },
   title: { fontSize: 22, fontWeight: "800", marginBottom: 6, textAlign: "center" },
-  subtitle: { color: "#AAAAAA", fontSize: 15, lineHeight: 21, textAlign: "center", marginBottom: 16 },
+  subtitle: { color: C.TEXT_SECONDARY, fontSize: 15, lineHeight: 21, textAlign: "center", marginBottom: 16 },
   statBadge: {
     borderRadius: 12,
     borderWidth: 1,
@@ -130,16 +131,16 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   statText: { fontSize: 20, fontWeight: "800" },
-  detail: { color: "#666666", fontSize: 13, marginBottom: 16 },
+  detail: { color: C.TEXT_TERTIARY, fontSize: 13, marginBottom: 16 },
   brand: { marginBottom: 20 },
-  brandText: { color: "#555555", fontSize: 12, fontWeight: "800", letterSpacing: 3 },
+  brandText: { color: C.NEUTRAL, fontSize: 12, fontWeight: "800", letterSpacing: 3 },
   actions: { width: "100%", gap: 8 },
   shareBtn: {
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: "center",
   },
-  shareBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  shareBtnText: { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "700" },
   dismissBtn: { paddingVertical: 10, alignItems: "center" },
-  dismissText: { color: "#666666", fontSize: 14 },
+  dismissText: { color: C.TEXT_TERTIARY, fontSize: 14 },
 });

@@ -22,6 +22,7 @@ import { useGameStore } from "../store/useGameStore";
 import { playersApi, Base } from "../services/api";
 import { distanceM } from "../utils/geo";
 import { bearing, arrowChar } from "../utils/bearing";
+import * as C from "../theme/colors";
 
 export default function FtueOverlay() {
   const ftueStep = useGameStore((s) => s.ftueStep);
@@ -192,7 +193,7 @@ export default function FtueOverlay() {
       <TextInput
         style={styles.input}
         placeholder="e.g. nighthawk, atlas…"
-        placeholderTextColor="#555"
+        placeholderTextColor={C.NEUTRAL}
         value={username}
         onChangeText={(t) => {
           setUsername(t);
@@ -231,16 +232,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 14,
     borderWidth: 1.5,
-    borderColor: "#4CAF50",
-    shadowColor: "#4CAF50",
+    borderColor: C.BRAND_GREEN,
+    shadowColor: C.BRAND_GREEN,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.4,
     shadowRadius: 12,
     elevation: 8,
   },
   guideBannerReady: {
-    borderColor: "#FFD700",
-    shadowColor: "#FFD700",
+    borderColor: C.GOLD,
+    shadowColor: C.GOLD,
   },
   guideClose: {
     position: "absolute",
@@ -249,26 +250,26 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   guideCloseText: {
-    color: "#666",
+    color: C.TEXT_TERTIARY,
     fontSize: 16,
     fontWeight: "600",
   },
   guideArrow: {
     fontSize: 32,
-    color: "#4CAF50",
+    color: C.BRAND_GREEN,
     fontWeight: "800",
     width: 40,
     textAlign: "center",
   },
   guideTextCol: { flex: 1 },
   guideTitle: {
-    color: "#FFFFFF",
+    color: C.TEXT_PRIMARY,
     fontSize: 16,
     fontWeight: "700",
     marginBottom: 3,
   },
   guideSub: {
-    color: "#AAAAAA",
+    color: C.TEXT_SECONDARY,
     fontSize: 13,
     lineHeight: 18,
   },
@@ -285,13 +286,13 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   celebrationTitle: {
-    color: "#4CAF50",
+    color: C.BRAND_GREEN,
     fontSize: 24,
     fontWeight: "800",
     marginBottom: 12,
   },
   body: {
-    color: "#AAAAAA",
+    color: C.TEXT_SECONDARY,
     fontSize: 15,
     lineHeight: 22,
     marginBottom: 16,
@@ -299,19 +300,19 @@ const styles = StyleSheet.create({
   },
   nextTips: {
     width: "100%",
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     padding: 14,
     marginBottom: 20,
     gap: 8,
   },
   nextTip: {
-    color: "#CCCCCC",
+    color: C.TEXT_PRIMARY,
     fontSize: 14,
     lineHeight: 20,
   },
   label: {
-    color: "#FFFFFF",
+    color: C.TEXT_PRIMARY,
     fontSize: 14,
     fontWeight: "600",
     marginBottom: 8,
@@ -319,28 +320,28 @@ const styles = StyleSheet.create({
   },
   input: {
     width: "100%",
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderRadius: 10,
     padding: 14,
-    color: "#FFF",
+    color: C.TEXT_PRIMARY,
     fontSize: 16,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: C.BORDER_LIGHT,
   },
   error: {
-    color: "#EF5350",
+    color: C.RED,
     fontSize: 13,
     marginBottom: 8,
     alignSelf: "flex-start",
   },
   btn: {
     width: "100%",
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: "center",
     marginTop: 4,
   },
-  btnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  btnText: { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "700" },
 });

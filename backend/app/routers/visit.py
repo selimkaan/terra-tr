@@ -30,9 +30,10 @@ from app.city_tz import get_city_tz
 router = APIRouter()
 
 VISIT_FIRST_PTS   = 10        # flat bonus on first visit per base per day
-VISIT_PTS         = 1         # subsequent hourly ticks
+VISIT_PTS         = 3         # subsequent hourly ticks
 MIN_INTERVAL_SECS = 55 * 60  # 55 min — tolerates minor client clock drift
 MAX_BASES_PER_DAY = 3
+MAX_SPEED_MS      = 25_000 / 3600  # 25 km/h = 6.94 m/s
 
 
 class VisitClaimRequest(BaseModel):
@@ -84,6 +85,28 @@ def claim_visit(
         .maybe_single()
         .execute()
     )
+
+    # GPS speed gate — only checked on first visit (subsequent claims don't require proximity)
+    if not existing.data:
+        last_lat = player.get("last_lat")
+        last_lon = player.get("last_lon")
+        last_loc_at = player.get("last_location_at")
+        if last_lat is not None and last_lon is not None and last_loc_at:
+            try:
+                prev_time = datetime.fromisoformat(last_loc_at.replace("Z", "+00:00"))
+                elapsed_s = max((now - prev_time).total_seconds(), 1)
+                dist_from_last = haversine(
+                    (last_lat, last_lon), (body.lat, body.lon), unit=Unit.METERS
+                )
+                if dist_from_last / elapsed_s > MAX_SPEED_MS:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="GPS inconsistency detected — location changed too quickly",
+                    )
+            except HTTPException:
+                raise
+            except Exception:
+                pass
 
     if existing.data:
         # 3a. Rate limit — reject if claimed less than 55 min ago
@@ -155,4 +178,17 @@ def claim_visit(
             "p_pts":     pts,
         }).execute()
 
-    return {"points_awarded": pts}
+    # Daily active bonus — +25 for first action of the day
+    daily_bonus = 0
+    try:
+        today = datetime.now(get_city_tz(player["city_id"], db)).date().isoformat()
+        daily_result = db.rpc("award_daily_active_bonus", {
+            "p_player_id": player["id"],
+            "p_team_id": player.get("team_id"),
+            "p_today": today,
+        }).execute()
+        daily_bonus = daily_result.data or 0
+    except Exception:
+        pass
+
+    return {"points_awarded": pts, "daily_bonus": daily_bonus}

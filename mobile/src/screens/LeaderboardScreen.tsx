@@ -11,6 +11,7 @@ import {
   Battle, BattleParticipant,
 } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
+import * as C from "../theme/colors";
 
 type Tab = "teams" | "players" | "legacy" | "battles";
 
@@ -105,11 +106,11 @@ function BattleCard({
     myPart.status === "accepted";
 
   const statusColor =
-    status === "active"    ? "#4CAF50" :
-    status === "pending"   ? "#888" :
-    status === "declined"  ? "#444" :
-    didWin  ? "#FFD700" :
-    didLose ? "#C62828" : "#888";
+    status === "active"    ? C.BRAND_GREEN :
+    status === "pending"   ? C.TEXT_SECONDARY :
+    status === "declined"  ? C.BORDER :
+    didWin  ? C.GOLD :
+    didLose ? C.RED : C.TEXT_SECONDARY;
 
   const statusLabel =
     status === "active"   ? "Active" :
@@ -134,7 +135,7 @@ function BattleCard({
         const isWinner  = status === "completed" && p.id === winner_participant_id;
         const isLeading = status === "active"    && i === 0 && sorted.length > 1;
         const isMe      = p.player_id === playerId || p.captain_id === playerId;
-        const dotColor  = p.color ?? "#666";
+        const dotColor  = p.color ?? C.TEXT_TERTIARY;
 
         return (
           <View
@@ -158,14 +159,14 @@ function BattleCard({
             <View style={s.battlePartRight}>
               {status !== "pending" && (
                 <>
-                  <Text style={[s.battlePartPts, isWinner && { color: "#FFD700" }]}>
+                  <Text style={[s.battlePartPts, isWinner && { color: C.GOLD }]}>
                     {p.pts.toLocaleString()}
                   </Text>
                   <Text style={s.battlePartSub}>pts</Text>
                 </>
               )}
               {status === "pending" && p.status === "pending" && !p.is_initiator && (
-                <Text style={{ color: "#888", fontSize: 11 }}>awaiting</Text>
+                <Text style={{ color: C.TEXT_SECONDARY, fontSize: 11 }}>awaiting</Text>
               )}
             </View>
           </View>
@@ -214,7 +215,7 @@ function BattlesTab({
   onRespond: (id: string, accept: boolean) => void;
   actionLoading: string | null;
 }) {
-  if (loading) return <ActivityIndicator color="#4CAF50" style={{ marginTop: 32 }} />;
+  if (loading) return <ActivityIndicator color={C.BRAND_GREEN} style={{ marginTop: 32 }} />;
 
   const pending   = battles.filter((b) => b.status === "pending");
   const active    = battles.filter((b) => b.status === "active");
@@ -227,9 +228,9 @@ function BattlesTab({
         <Text style={[s.empty, { textAlign: "center" }]}>No battles yet</Text>
         <Pressable
           onPress={() => router.push("/(tabs)/profile")}
-          style={{ marginTop: 12, backgroundColor: "#1A2A1A", borderRadius: 10, paddingHorizontal: 20, paddingVertical: 12, borderWidth: 1, borderColor: "#2A4A2A" }}
+          style={{ marginTop: 12, backgroundColor: C.BRAND_GREEN_BG, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 12, borderWidth: 1, borderColor: "#2A4A2A" }}
         >
-          <Text style={{ color: "#4CAF50", fontSize: 14, fontWeight: "700" }}>Find Friends to Challenge</Text>
+          <Text style={{ color: C.BRAND_GREEN, fontSize: 14, fontWeight: "700" }}>Find Friends to Challenge</Text>
         </Pressable>
       </View>
     );
@@ -430,7 +431,7 @@ export default function LeaderboardScreen() {
       </Text>
 
       {loading ? (
-        <ActivityIndicator color="#4CAF50" style={{ marginTop: 32 }} />
+        <ActivityIndicator color={C.BRAND_GREEN} style={{ marginTop: 32 }} />
 
       ) : tab === "teams" ? (
         <View style={s.listArea}>
@@ -500,7 +501,7 @@ export default function LeaderboardScreen() {
                   <Text style={s.meta}>
                     {item.bases_held ?? 0} bases
                     {item.team_name
-                      ? <Text style={{ color: item.team_color ?? "#888" }}> · {item.team_name}</Text>
+                      ? <Text style={{ color: item.team_color ?? C.TEXT_SECONDARY }}> · {item.team_name}</Text>
                       : null}
                     {seasonalScope === "global" && item.team_id == null
                       ? <Text style={s.cityTag}> · Solo</Text> : null}
@@ -527,7 +528,7 @@ export default function LeaderboardScreen() {
                   <Text style={s.meta}>
                     {ownPlayer.bases_held ?? 0} bases
                     {ownPlayer.team_name
-                      ? <Text style={{ color: ownPlayer.team_color ?? "#888" }}> · {ownPlayer.team_name}</Text>
+                      ? <Text style={{ color: ownPlayer.team_color ?? C.TEXT_SECONDARY }}> · {ownPlayer.team_name}</Text>
                       : null}
                   </Text>
                 </View>
@@ -620,7 +621,7 @@ export default function LeaderboardScreen() {
                     </Text>
                   </View>
                   <View style={s.legacyScore}>
-                    <Text style={[s.trophyCount, { color: "#555", fontSize: 13 }]}>No trophies yet</Text>
+                    <Text style={[s.trophyCount, { color: C.NEUTRAL, fontSize: 13 }]}>No trophies yet</Text>
                     <Text style={s.trophyLabel}>Win a season to earn one</Text>
                   </View>
                 </View>
@@ -634,58 +635,58 @@ export default function LeaderboardScreen() {
 }
 
 const s = StyleSheet.create({
-  container:    { flex: 1, backgroundColor: "#0D0D0D", paddingTop: 56 },
-  title:        { color: "#FFF", fontSize: 22, fontWeight: "800", paddingHorizontal: 20, marginBottom: 4 },
-  subtitle:     { color: "#555", fontSize: 12, paddingHorizontal: 20, marginBottom: 8 },
+  container:    { flex: 1, backgroundColor: C.BG_PRIMARY, paddingTop: 56 },
+  title:        { color: C.TEXT_PRIMARY, fontSize: 22, fontWeight: "800", paddingHorizontal: 20, marginBottom: 4 },
+  subtitle:     { color: C.NEUTRAL, fontSize: 12, paddingHorizontal: 20, marginBottom: 8 },
   tabs:         { flexDirection: "row", marginHorizontal: 20, marginBottom: 6, gap: 8 },
-  tab:          { flex: 1, borderRadius: 10, paddingVertical: 10, alignItems: "center", backgroundColor: "#1A1A1A" },
-  tabActive:    { backgroundColor: "#2A2A2A" },
-  tabText:      { color: "#888", fontSize: 14, fontWeight: "600" },
-  tabTextActive:{ color: "#FFF" },
+  tab:          { flex: 1, borderRadius: 10, paddingVertical: 10, alignItems: "center", backgroundColor: C.BG_ELEVATED },
+  tabActive:    { backgroundColor: C.BORDER },
+  tabText:      { color: C.TEXT_SECONDARY, fontSize: 14, fontWeight: "600" },
+  tabTextActive:{ color: C.TEXT_PRIMARY },
 
   // Scope picker
   scopeRow:       { flexDirection: "row", paddingHorizontal: 20, marginBottom: 10, gap: 6 },
-  scopePill:      { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "#1A1A1A", borderWidth: 1, borderColor: "#222" },
-  scopePillActive:{ backgroundColor: "#1A2A1A", borderColor: "#4CAF50" },
-  scopeText:      { color: "#666", fontSize: 12, fontWeight: "600" },
-  scopeTextActive:{ color: "#4CAF50" },
+  scopePill:      { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: C.BG_ELEVATED, borderWidth: 1, borderColor: "#222" },
+  scopePillActive:{ backgroundColor: C.BRAND_GREEN_BG, borderColor: C.BRAND_GREEN },
+  scopeText:      { color: C.TEXT_TERTIARY, fontSize: 12, fontWeight: "600" },
+  scopeTextActive:{ color: C.BRAND_GREEN },
 
   listArea:     { flex: 1 },
   row: {
     flexDirection: "row", alignItems: "center",
     paddingHorizontal: 20, paddingVertical: 14,
-    borderBottomWidth: 1, borderBottomColor: "#1A1A1A", gap: 10,
+    borderBottomWidth: 1, borderBottomColor: C.BG_ELEVATED, gap: 10,
   },
-  ownRow:       { backgroundColor: "#1A2A1A" },
-  rank:         { color: "#666", fontSize: 14, width: 36 },
-  rankTop:      { color: "#FFD700", fontWeight: "700" },
-  rankOwn:      { color: "#4CAF50", fontSize: 12, width: 36 },
+  ownRow:       { backgroundColor: C.BRAND_GREEN_BG },
+  rank:         { color: C.TEXT_TERTIARY, fontSize: 14, width: 36 },
+  rankTop:      { color: C.GOLD, fontWeight: "700" },
+  rankOwn:      { color: C.BRAND_GREEN, fontSize: 12, width: 36 },
   teamDot:      { width: 10, height: 10, borderRadius: 5 },
   info:         { flex: 1 },
   nameRow:      { flexDirection: "row", alignItems: "center" },
-  name:         { color: "#FFF", fontSize: 16, fontWeight: "600" },
-  meta:         { color: "#888", fontSize: 13, marginTop: 2 },
-  cityTag:      { color: "#555", fontSize: 12 },
+  name:         { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "600" },
+  meta:         { color: C.TEXT_SECONDARY, fontSize: 13, marginTop: 2 },
+  cityTag:      { color: C.NEUTRAL, fontSize: 12 },
   scoreCol:     { alignItems: "flex-end" },
-  pts:          { color: "#4CAF50", fontSize: 16, fontWeight: "700" },
-  pph:          { color: "#555", fontSize: 11, marginTop: 2 },
+  pts:          { color: C.BRAND_GREEN, fontSize: 16, fontWeight: "700" },
+  pph:          { color: C.NEUTRAL, fontSize: 11, marginTop: 2 },
 
   trophyPill:     { backgroundColor: "#2A2200", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, marginLeft: 6 },
-  trophyPillText: { color: "#FFD700", fontSize: 11, fontWeight: "700" },
+  trophyPillText: { color: C.GOLD, fontSize: 11, fontWeight: "700" },
 
-  stickyOwn:    { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "#0D0D0D" },
+  stickyOwn:    { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: C.BG_PRIMARY },
   stickyGap:    { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 4, gap: 8 },
-  stickyGapLine:{ flex: 1, height: 1, backgroundColor: "#1E1E1E" },
-  stickyGapDots:{ color: "#333", fontSize: 13 },
+  stickyGapLine:{ flex: 1, height: 1, backgroundColor: C.DIVIDER },
+  stickyGapDots:{ color: C.BORDER_LIGHT, fontSize: 13 },
 
   // Battle card styles
   battleCard: {
     marginHorizontal: 20, marginBottom: 12,
-    backgroundColor: "#141414", borderRadius: 14,
+    backgroundColor: C.BG_CARD, borderRadius: 14,
     padding: 14, borderWidth: 1, borderColor: "#222",
   },
   battleHeader: { flexDirection: "row", justifyContent: "space-between", marginBottom: 10 },
-  battleTypePill: { color: "#888", fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.8 },
+  battleTypePill: { color: C.TEXT_SECONDARY, fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.8 },
   battleStatus: { fontSize: 12, fontWeight: "700" },
 
   // Participant rows
@@ -693,33 +694,33 @@ const s = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 8,
     paddingVertical: 8, paddingHorizontal: 10,
     borderRadius: 10, marginBottom: 4,
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
   },
-  battleParticipantLeading: { backgroundColor: "#1A2A1A", borderWidth: 1, borderColor: "#2A4A2A" },
+  battleParticipantLeading: { backgroundColor: C.BRAND_GREEN_BG, borderWidth: 1, borderColor: "#2A4A2A" },
   battleParticipantWinner:  { backgroundColor: "#1A1800", borderWidth: 1, borderColor: "#4A3A00" },
-  battleParticipantMe:      { borderLeftWidth: 2, borderLeftColor: "#4CAF50" },
-  battleRank:       { color: "#666", fontSize: 14, width: 22, textAlign: "center" },
+  battleParticipantMe:      { borderLeftWidth: 2, borderLeftColor: C.BRAND_GREEN },
+  battleRank:       { color: C.TEXT_TERTIARY, fontSize: 14, width: 22, textAlign: "center" },
   battleDot:        { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
-  battlePartName:   { color: "#FFF", fontSize: 14, fontWeight: "600", flex: 1 },
+  battlePartName:   { color: C.TEXT_PRIMARY, fontSize: 14, fontWeight: "600", flex: 1 },
   battlePartRight:  { alignItems: "flex-end" },
-  battlePartPts:    { color: "#4CAF50", fontSize: 15, fontWeight: "700" },
-  battlePartSub:    { color: "#555", fontSize: 10 },
+  battlePartPts:    { color: C.BRAND_GREEN, fontSize: 15, fontWeight: "700" },
+  battlePartSub:    { color: C.NEUTRAL, fontSize: 10 },
 
   battleActions: { flexDirection: "row", gap: 10, marginTop: 12 },
-  battleApproveBtn: { flex: 1, backgroundColor: "#1A2A1A", borderRadius: 10, paddingVertical: 10, alignItems: "center", borderWidth: 1, borderColor: "#2A4A2A" },
-  battleApproveTxt: { color: "#4CAF50", fontWeight: "700", fontSize: 14 },
-  battleDeclineBtn: { flex: 1, backgroundColor: "#2A1A1A", borderRadius: 10, paddingVertical: 10, alignItems: "center", borderWidth: 1, borderColor: "#4A2A2A" },
-  battleDeclineTxt: { color: "#C62828", fontWeight: "700", fontSize: 14 },
-  battlePendingNote: { color: "#555", fontSize: 12, marginTop: 10, textAlign: "center" },
+  battleApproveBtn: { flex: 1, backgroundColor: C.BRAND_GREEN_BG, borderRadius: 10, paddingVertical: 10, alignItems: "center", borderWidth: 1, borderColor: "#2A4A2A" },
+  battleApproveTxt: { color: C.BRAND_GREEN, fontWeight: "700", fontSize: 14 },
+  battleDeclineBtn: { flex: 1, backgroundColor: C.RED_BG, borderRadius: 10, paddingVertical: 10, alignItems: "center", borderWidth: 1, borderColor: "#4A2A2A" },
+  battleDeclineTxt: { color: C.RED, fontWeight: "700", fontSize: 14 },
+  battlePendingNote: { color: C.NEUTRAL, fontSize: 12, marginTop: 10, textAlign: "center" },
 
   legacySection: {
-    color: "#AAAAAA", fontSize: 11, fontWeight: "700",
+    color: C.TEXT_SECONDARY, fontSize: 11, fontWeight: "700",
     textTransform: "uppercase", letterSpacing: 0.8,
     paddingHorizontal: 20, paddingVertical: 8,
   },
   legacyList:   { maxHeight: "38%" },
   legacyScore:  { alignItems: "flex-end" },
-  trophyCount:  { color: "#FFD700", fontSize: 15, fontWeight: "700" },
-  trophyLabel:  { color: "#555", fontSize: 10, marginTop: 2 },
-  empty:        { color: "#555", textAlign: "center", marginTop: 32, fontSize: 15, paddingHorizontal: 20 },
+  trophyCount:  { color: C.GOLD, fontSize: 15, fontWeight: "700" },
+  trophyLabel:  { color: C.NEUTRAL, fontSize: 10, marginTop: 2 },
+  empty:        { color: C.NEUTRAL, textAlign: "center", marginTop: 32, fontSize: 15, paddingHorizontal: 20 },
 });

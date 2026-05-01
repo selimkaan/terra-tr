@@ -3,9 +3,10 @@
  * Shows: distance, time, pace, captures, fortifications, points earned.
  */
 import React from "react";
-import { View, Text, StyleSheet, Pressable, Share } from "react-native";
+import { View, Text, StyleSheet, Pressable, Share, Modal } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WalkSession } from "../hooks/useWalkTracker";
+import * as C from "../theme/colors";
 
 interface Props {
   session: WalkSession | null;
@@ -28,7 +29,7 @@ function formatDist(meters: number): string {
 
 export default function SessionSummary({ session, visible, onClose, onReset }: Props) {
   const insets = useSafeAreaInsets();
-  if (!visible || !session) return null;
+  if (!session) return null;
 
   const calories = Math.round(session.distanceM * 0.04);
 
@@ -46,9 +47,11 @@ export default function SessionSummary({ session, visible, onClose, onReset }: P
   };
 
   return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
-      <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
-        <Text style={styles.closeText}>✕</Text>
+    <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose} />
+      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+        <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
+          <Text style={styles.closeText}>✕</Text>
       </Pressable>
 
       <Text style={styles.title}>Session Recap</Text>
@@ -89,7 +92,7 @@ export default function SessionSummary({ session, visible, onClose, onReset }: P
         </View>
         <View style={styles.gameStatRow}>
           <Text style={styles.gameStatEmoji}>⚡</Text>
-          <Text style={[styles.gameStatText, { color: "#FFD700" }]}>
+          <Text style={[styles.gameStatText, { color: C.GOLD }]}>
             +{session.ptsEarned} pts earned
           </Text>
         </View>
@@ -107,26 +110,31 @@ export default function SessionSummary({ session, visible, onClose, onReset }: P
         </Pressable>
       </View>
     </View>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+  },
   sheet: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 24,
   },
   closeBtn: { position: "absolute", top: 16, right: 16, zIndex: 1 },
-  closeText: { color: "#666", fontSize: 18, fontWeight: "600" },
-  title: { color: "#FFF", fontSize: 20, fontWeight: "800", marginBottom: 16, paddingRight: 40 },
+  closeText: { color: C.TEXT_TERTIARY, fontSize: 18, fontWeight: "600" },
+  title: { color: C.TEXT_PRIMARY, fontSize: 20, fontWeight: "800", marginBottom: 16, paddingRight: 40 },
   statsGrid: {
     flexDirection: "row",
-    backgroundColor: "#222",
+    backgroundColor: C.BORDER,
     borderRadius: 12,
     marginBottom: 16,
     overflow: "hidden",
@@ -136,12 +144,12 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     paddingVertical: 14,
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
   },
-  statVal: { color: "#FFF", fontSize: 18, fontWeight: "800" },
-  statLabel: { color: "#666", fontSize: 10, marginTop: 3 },
+  statVal: { color: C.TEXT_PRIMARY, fontSize: 18, fontWeight: "800" },
+  statLabel: { color: C.TEXT_TERTIARY, fontSize: 10, marginTop: 3 },
   gameStats: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     padding: 14,
     marginBottom: 16,
@@ -149,24 +157,24 @@ const styles = StyleSheet.create({
   },
   gameStatRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   gameStatEmoji: { fontSize: 18 },
-  gameStatText: { color: "#CCC", fontSize: 14, fontWeight: "600" },
+  gameStatText: { color: C.TEXT_PRIMARY, fontSize: 14, fontWeight: "600" },
   actions: { flexDirection: "row", gap: 10 },
   shareBtn: {
     flex: 1,
-    backgroundColor: "#4CAF50",
+    backgroundColor: C.BRAND_GREEN,
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: "center",
   },
-  shareBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  shareBtnText: { color: C.TEXT_PRIMARY, fontSize: 16, fontWeight: "700" },
   resetBtn: {
     flex: 1,
-    backgroundColor: "#222",
+    backgroundColor: C.BORDER,
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: C.BORDER_LIGHT,
   },
-  resetBtnText: { color: "#AAA", fontSize: 16, fontWeight: "600" },
+  resetBtnText: { color: C.TEXT_SECONDARY, fontSize: 16, fontWeight: "600" },
 });

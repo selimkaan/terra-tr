@@ -13,6 +13,7 @@ import {
   Pressable,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as C from "../theme/colors";
 
 interface Props {
   visible: boolean;
@@ -45,7 +46,7 @@ export default function SeasonInfoSheet({ visible, daysLeft, seasonPoints, onClo
   const endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   const endLabel = endDate.toLocaleDateString(undefined, { month: "long", day: "numeric" });
 
-  const urgencyColor = daysLeft <= 3 ? "#E74C3C" : daysLeft <= 7 ? "#E67E22" : "#4CAF50";
+  const urgencyColor = daysLeft <= 3 ? C.RED : daysLeft <= 7 ? C.ORANGE : C.BRAND_GREEN;
 
   return (
     <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
@@ -145,7 +146,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "#1A1A1A",
+    backgroundColor: C.BG_ELEVATED,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingTop: 12,
@@ -161,12 +162,12 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   closeBtn: { position: "absolute", top: 20, right: 14, padding: 10, zIndex: 1 },
-  closeTxt: { color: "#666", fontSize: 18, fontWeight: "600" },
-  title: { color: "#FFFFFF", fontSize: 20, fontWeight: "700", marginBottom: 4, paddingRight: 44 },
-  subtitle: { color: "#666", fontSize: 13, marginBottom: 16 },
+  closeTxt: { color: C.TEXT_TERTIARY, fontSize: 18, fontWeight: "600" },
+  title: { color: C.TEXT_PRIMARY, fontSize: 20, fontWeight: "700", marginBottom: 4, paddingRight: 44 },
+  subtitle: { color: C.TEXT_TERTIARY, fontSize: 13, marginBottom: 16 },
   countdownRow: {
     flexDirection: "row",
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     marginBottom: 20,
     overflow: "hidden",
@@ -178,26 +179,26 @@ const styles = StyleSheet.create({
     borderWidth: 0,
   },
   countdownDivider: { width: 1, backgroundColor: "#222" },
-  countdownVal: { color: "#4CAF50", fontSize: 18, fontWeight: "800" },
-  ptsVal: { color: "#FFD700", fontSize: 18, fontWeight: "800" },
-  countdownLabel: { color: "#555", fontSize: 10, marginTop: 3, textAlign: "center" },
+  countdownVal: { color: C.BRAND_GREEN, fontSize: 18, fontWeight: "800" },
+  ptsVal: { color: C.GOLD, fontSize: 18, fontWeight: "800" },
+  countdownLabel: { color: C.NEUTRAL, fontSize: 10, marginTop: 3, textAlign: "center" },
   trophyBox: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: C.BORDER,
     padding: 14,
     marginBottom: 16,
   },
   trophyRow: { flexDirection: "row", alignItems: "flex-start", marginBottom: 10 },
   trophyIcon: { fontSize: 20, marginRight: 10, marginTop: 1 },
   trophyText: { flex: 1 },
-  trophyName: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
-  trophyDesc: { color: "#888", fontSize: 12, marginTop: 2 },
-  trophyNote: { color: "#555", fontSize: 11, marginTop: 4 },
-  sectionTitle: { color: "#AAAAAA", fontSize: 12, fontWeight: "700", marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 },
+  trophyName: { color: C.TEXT_PRIMARY, fontSize: 14, fontWeight: "700" },
+  trophyDesc: { color: C.TEXT_SECONDARY, fontSize: 12, marginTop: 2 },
+  trophyNote: { color: C.NEUTRAL, fontSize: 11, marginTop: 4 },
+  sectionTitle: { color: C.TEXT_SECONDARY, fontSize: 12, fontWeight: "700", marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 },
   listBox: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: "#222",
@@ -206,16 +207,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   listRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  listDot: { color: "#555", fontSize: 13, fontWeight: "700", width: 14, marginTop: 1 },
-  listDotGreen: { color: "#4CAF50" },
-  listText: { color: "#888", fontSize: 13, flex: 1, lineHeight: 18 },
+  listDot: { color: C.NEUTRAL, fontSize: 13, fontWeight: "700", width: 14, marginTop: 1 },
+  listDotGreen: { color: C.BRAND_GREEN },
+  listText: { color: C.TEXT_SECONDARY, fontSize: 13, flex: 1, lineHeight: 18 },
   tipBox: {
-    backgroundColor: "#111",
+    backgroundColor: C.BG_CARD,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: "#1E2A1E",
     padding: 14,
     marginBottom: 8,
   },
-  tipText: { color: "#555", fontSize: 12, lineHeight: 18 },
+  tipText: { color: C.NEUTRAL, fontSize: 12, lineHeight: 18 },
 });
