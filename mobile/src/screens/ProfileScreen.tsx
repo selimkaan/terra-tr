@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert, TextInput, Modal } from "react-native";
 import { router } from "expo-router";
-import { playersApi, PlayerStats, friendsApi, battlesApi, Friend, Battle } from "../services/api";
+import { playersApi, PlayerStats, friendsApi, battlesApi, titlesApi, awardsApi, Friend, Battle, TitleInfo, SeasonAward } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
 import { supabase } from "../services/supabase";
 
@@ -50,6 +50,16 @@ export default function ProfileScreen() {
   const [challengeLoading, setChallengeLoading]       = useState(false);
   const [acceptLoading, setAcceptLoading]             = useState<string | null>(null);
   const [battleActionLoading, setBattleActionLoading] = useState<string | null>(null);
+
+  // Titles
+  const [titles, setTitles]           = useState<TitleInfo[]>([]);
+  const [currentTitle, setCurrentTitle] = useState<string | null>(null);
+  const [titlesLoading, setTitlesLoading] = useState(false);
+  const [equipLoading, setEquipLoading]   = useState<string | null>(null);
+
+  // Awards
+  const [awards, setAwards]           = useState<SeasonAward[]>([]);
+  const [awardsLoading, setAwardsLoading] = useState(false);
 
   const loadFriends = useCallback(async (force = false) => {
     const now = Date.now();
@@ -115,6 +125,24 @@ export default function ProfileScreen() {
   };
 
   useEffect(() => { loadFriends(); }, []);
+
+  useEffect(() => {
+    if (!player?.id) return;
+    setTitlesLoading(true);
+    titlesApi.available()
+      .then((res) => { setTitles(res.titles); setCurrentTitle(res.current_title); })
+      .catch(() => {})
+      .finally(() => setTitlesLoading(false));
+  }, [player?.id]);
+
+  useEffect(() => {
+    if (!player?.id) return;
+    setAwardsLoading(true);
+    awardsApi.history()
+      .then((res) => setAwards(res.awards))
+      .catch(() => {})
+      .finally(() => setAwardsLoading(false));
+  }, [player?.id]);
 
   const handleAddFriend = async () => {
     const username = addFriendInput.trim();
@@ -199,6 +227,18 @@ export default function ProfileScreen() {
     }
   }
 
+  const handleEquipTitle = async (title: string) => {
+    setEquipLoading(title);
+    try {
+      await titlesApi.equip(title);
+      setCurrentTitle(title);
+    } catch (e: any) {
+      Alert.alert("Error", e.message);
+    } finally {
+      setEquipLoading(null);
+    }
+  };
+
   const handleSignOut = () => {
     Alert.alert("Sign out?", "You'll need to sign back in to access your account.", [
       { text: "Cancel", style: "cancel" },
@@ -268,6 +308,9 @@ export default function ProfileScreen() {
         <Text style={styles.username}>{player.username ?? "Anonymous"}</Text>
         {isPremium && <View style={styles.premiumBadge}><Text style={styles.premiumBadgeText}>PREMIUM</Text></View>}
       </View>
+      {currentTitle ? (
+        <Text style={styles.equippedTitle}>"{currentTitle}"</Text>
+      ) : null}
 
       {/* Premium card */}
       <View style={[styles.premiumCard, isPremium && styles.premiumCardActive]}>
@@ -624,22 +667,87 @@ export default function ProfileScreen() {
         </Pressable>
       </Modal>
 
-      {/* Sign out */}
-      <Pressable style={styles.signOutBtn} onPress={handleSignOut}>
-        <Text style={styles.signOutBtnText}>Sign Out</Text>
-      </Pressable>
+      {/* Titles */}
+      {(titlesLoading || titles.length > 0) && (
+        <>
+          <Text style={styles.sectionTitle}>Titles</Text>
+          {titlesLoading ? (
+            <ActivityIndicator color="#4CAF50" style={{ marginBottom: 16 }} />
+          ) : (
+            titles.map((t) => (
+              <View key={t.title} style={styles.titleRow}>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.titleNameRow}>
+                    <Text style={[styles.titleName, !t.earned && styles.titleLocked]}>
+                      {t.title}
+                    </Text>
+                    {currentTitle === t.title && (
+                      <View style={styles.equippedBadge}>
+                        <Text style={styles.equippedBadgeText}>Equipped</Text>
+                      </View>
+                    )}
+                  </View>
+                  {!t.earned ? (
+                    <View style={{ marginTop: 6 }}>
+                      <View style={styles.titleProgressBar}>
+                        <View style={[styles.titleProgressFill, { width: `${Math.min(t.progress * 100, 100)}%` }]} />
+                      </View>
+                      <Text style={styles.titleProgressLabel}>
+                        {t.current} / {t.required}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                {t.earned && currentTitle !== t.title && (
+                  <Pressable
+                    style={[styles.equipBtn, equipLoading === t.title && { opacity: 0.5 }]}
+                    onPress={() => handleEquipTitle(t.title)}
+                    disabled={equipLoading === t.title}
+                  >
+                    <Text style={styles.equipBtnText}>
+                      {equipLoading === t.title ? "…" : "Equip"}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            ))
+          )}
+        </>
+      )}
 
-      {/* How to play */}
-      <Pressable style={styles.explainerBtn} onPress={() => router.push("/explainer")}>
-        <Text style={styles.explainerBtnText}>How to play</Text>
-      </Pressable>
+      {/* Awards */}
+      {(awardsLoading || awards.length > 0) && (
+        <>
+          <Text style={styles.sectionTitle}>Awards</Text>
+          {awardsLoading ? (
+            <ActivityIndicator color="#4CAF50" style={{ marginBottom: 16 }} />
+          ) : (
+            awards.map((a) => (
+              <View key={a.id} style={styles.awardRow}>
+                <Text style={styles.awardIcon}>
+                  {a.category === "most_captures"  ? "🏴" :
+                   a.category === "most_efficient" ? "⚡" :
+                   a.category === "top_team"       ? "🏆" :
+                                                     "🥇"}
+                </Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.awardCategory}>
+                    {a.category.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+                  </Text>
+                  <Text style={styles.awardDate}>
+                    {new Date(a.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+                  </Text>
+                </View>
+                {a.value > 0 && (
+                  <Text style={styles.awardValue}>{a.value.toLocaleString()} pts</Text>
+                )}
+              </View>
+            ))
+          )}
+        </>
+      )}
 
-      {/* Privacy policy */}
-      <Pressable style={styles.privacyBtn} onPress={() => router.push("/privacy")}>
-        <Text style={styles.privacyBtnText}>Privacy Policy</Text>
-      </Pressable>
-
-      {/* Trophies */}
+      {/* Trophies — shown before housekeeping links */}
       {(stats?.trophies ?? []).length > 0 && (
         <>
           <Text style={styles.sectionTitle}>Trophies</Text>
@@ -661,6 +769,21 @@ export default function ProfileScreen() {
           ))}
         </>
       )}
+
+      {/* Sign out */}
+      <Pressable style={styles.signOutBtn} onPress={handleSignOut}>
+        <Text style={styles.signOutBtnText}>Sign Out</Text>
+      </Pressable>
+
+      {/* How to play */}
+      <Pressable style={styles.explainerBtn} onPress={() => router.push("/explainer")}>
+        <Text style={styles.explainerBtnText}>How to play</Text>
+      </Pressable>
+
+      {/* Privacy policy */}
+      <Pressable style={styles.privacyBtn} onPress={() => router.push("/privacy")}>
+        <Text style={styles.privacyBtnText}>Privacy Policy</Text>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -765,7 +888,7 @@ const styles = StyleSheet.create({
   challengeTypeBtnLeague: { borderColor: "#1A3A2A" },
   challengeTypeBtnTitle:  { color: "#FFF", fontSize: 16, fontWeight: "700" },
   challengeTypeBtnSub:    { color: "#666", fontSize: 12, marginTop: 3 },
-  cancelText: { color: "#666", textAlign: "center", paddingVertical: 10, fontSize: 15 },
+  cancelText: { color: "#999", textAlign: "center", paddingVertical: 10, fontSize: 15 },
   leagueTeamRow: {
     flexDirection: "row", alignItems: "center", gap: 12,
     backgroundColor: "#1A1A1A", borderRadius: 12, padding: 12, marginBottom: 8,
@@ -776,6 +899,7 @@ const styles = StyleSheet.create({
   leagueTeamName: { color: "#FFF", fontSize: 14, fontWeight: "700" },
   leagueTeamCap:  { color: "#888", fontSize: 12, marginTop: 2 },
   signOutBtn: {
+    backgroundColor: "#1A1A1A",
     borderRadius: 14,
     padding: 16,
     marginBottom: 8,
@@ -800,4 +924,70 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   privacyBtnText: { color: "#555", fontSize: 13 },
+  // Equipped title under username
+  equippedTitle: {
+    color: "#FFD700",
+    fontSize: 14,
+    fontStyle: "italic",
+    marginTop: -14,
+    marginBottom: 18,
+    letterSpacing: 0.3,
+  },
+  // Titles section
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#1A1A1A",
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: "#2A2A2A",
+    gap: 12,
+  },
+  titleNameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  titleName: { color: "#FFF", fontSize: 15, fontWeight: "700" },
+  titleLocked: { color: "#555" },
+  equippedBadge: {
+    backgroundColor: "#FFD700",
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  equippedBadgeText: { color: "#000", fontSize: 10, fontWeight: "800" },
+  titleProgressBar: {
+    height: 5,
+    backgroundColor: "#2A2A2A",
+    borderRadius: 3,
+    overflow: "hidden",
+    marginBottom: 3,
+  },
+  titleProgressFill: {
+    height: "100%",
+    backgroundColor: "#4CAF50",
+    borderRadius: 3,
+  },
+  titleProgressLabel: { color: "#666", fontSize: 11 },
+  equipBtn: {
+    backgroundColor: "#1A1500",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: "#FFD70066",
+  },
+  equipBtnText: { color: "#FFD700", fontSize: 13, fontWeight: "700" },
+  // Awards section
+  awardRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#1A1A1A",
+  },
+  awardIcon: { fontSize: 26 },
+  awardCategory: { color: "#FFF", fontSize: 14, fontWeight: "600" },
+  awardDate: { color: "#888", fontSize: 12, marginTop: 2 },
+  awardValue: { color: "#FFD700", fontSize: 15, fontWeight: "700" },
 });

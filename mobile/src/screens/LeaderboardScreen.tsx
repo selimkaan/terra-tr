@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, ScrollView, Alert
 } from "react-native";
+import { router } from "expo-router";
 import {
   leaderboardApi, battlesApi,
   LeaderboardTeam, LeaderboardPlayer,
@@ -224,9 +225,12 @@ function BattlesTab({
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: 32 }}>
         <Text style={{ fontSize: 32, marginBottom: 12 }}>⚔️</Text>
         <Text style={[s.empty, { textAlign: "center" }]}>No battles yet</Text>
-        <Text style={{ color: "#555", fontSize: 13, textAlign: "center", marginTop: 6 }}>
-          Go to Profile → find a friend → Challenge.
-        </Text>
+        <Pressable
+          onPress={() => router.push("/(tabs)/profile")}
+          style={{ marginTop: 12, backgroundColor: "#1A2A1A", borderRadius: 10, paddingHorizontal: 20, paddingVertical: 12, borderWidth: 1, borderColor: "#2A4A2A" }}
+        >
+          <Text style={{ color: "#4CAF50", fontSize: 14, fontWeight: "700" }}>Find Friends to Challenge</Text>
+        </Pressable>
       </View>
     );
   }
@@ -641,7 +645,7 @@ const s = StyleSheet.create({
 
   // Scope picker
   scopeRow:       { flexDirection: "row", paddingHorizontal: 20, marginBottom: 10, gap: 6 },
-  scopePill:      { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 5, backgroundColor: "#1A1A1A", borderWidth: 1, borderColor: "#222" },
+  scopePill:      { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "#1A1A1A", borderWidth: 1, borderColor: "#222" },
   scopePillActive:{ backgroundColor: "#1A2A1A", borderColor: "#4CAF50" },
   scopeText:      { color: "#666", fontSize: 12, fontWeight: "600" },
   scopeTextActive:{ color: "#4CAF50" },

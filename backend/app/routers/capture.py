@@ -109,17 +109,48 @@ def _send_base_captured_notification(
 
 
 _ERROR_CODE_TO_HTTP = {
-    "not_found":      404,
-    "forbidden":      403,
-    "no_tokens":      400,
-    "own_base":       400,
-    "teammate_base":  400,
-    "captured_today": 400,
-    "fortified":      400,
-    "too_far":        400,
-    "neutral":        400,
+    "not_found":        404,
+    "forbidden":        403,
+    "no_tokens":        400,
+    "own_base":         400,
+    "teammate_base":    400,
+    "captured_today":   400,
+    "fortified":        400,
+    "too_far":          400,
+    "neutral":          400,
     "already_fortified": 400,
+    "koth_no_fortify":  400,
 }
+
+
+def _insert_base_lost_notification(db, prev_owner_id: str, base_name: str, attacker_username: str) -> None:
+    """Insert an in-app 'base_lost' notification for the previous owner."""
+    try:
+        db.table("notifications").insert({
+            "player_id": prev_owner_id,
+            "type":      "base_lost",
+            "data":      {"base_name": base_name, "attacker_username": attacker_username},
+            "read":      False,
+        }).execute()
+    except Exception:
+        pass
+
+
+def _maybe_insert_revenge_notification(db, attacker_id: str, base_id: str, base_name: str) -> None:
+    """If the attacker previously lost this base, insert a 'revenge' notification for them."""
+    try:
+        check = db.table("base_history").select("id").eq(
+            "base_id", base_id
+        ).eq("player_id", attacker_id).eq("action", "lost").limit(1).execute()
+        if check.data:
+            db.table("notifications").insert({
+                "player_id": attacker_id,
+                "type":      "revenge",
+                "data":      {"base_name": base_name},
+                "read":      False,
+            }).execute()
+    except Exception:
+        pass
 
 
 @router.post("/start")
@@ -185,21 +216,47 @@ def start_capture(
     invalidate_leaderboard_cache(player["city_id"])
     invalidate_bases_cache(player["city_id"])
 
+    prev_owner_id = data.get("prev_owner_id")
+    base_name = data.get("base_name", "A base")
+
     # Push notification — background, never blocks response
-    if data.get("prev_owner_id") or data.get("prev_team_id"):
+    if prev_owner_id or data.get("prev_team_id"):
         background_tasks.add_task(
             _send_base_captured_notification,
-            base_name=data.get("base_name", "A base"),
+            base_name=base_name,
             attacker_username=player.get("username"),
-            prev_owner_id=data.get("prev_owner_id"),
+            prev_owner_id=prev_owner_id,
             prev_team_id=data.get("prev_team_id"),
         )
+
+    # In-app notifications — background, never blocks response
+    if prev_owner_id:
+        background_tasks.add_task(
+            _insert_base_lost_notification,
+            db=db,
+            prev_owner_id=prev_owner_id,
+            base_name=base_name,
+            attacker_username=player.get("username", "Someone"),
+        )
+
+    background_tasks.add_task(
+        _maybe_insert_revenge_notification,
+        db=db,
+        attacker_id=player["id"],
+        base_id=body.base_id,
+        base_name=base_name,
+    )
 
     return {
         "outcome":               data["outcome"],
         "points_awarded":        data["points_awarded"],
         "bonus_already_claimed": data["bonus_already_claimed"],
         "base_id":               body.base_id,
+        "is_lucky":              data.get("is_lucky", False),
+        "is_koth":               data.get("is_koth", False),
+        "bounty_bonus":          data.get("bounty_bonus", 0),
+        "is_ghost":              data.get("is_ghost", False),
+        "multiplier":            data.get("multiplier", 1.0),
     }
 
 

@@ -160,7 +160,7 @@ def get_stats(player_id: str, db=Depends(get_db)):
     with ThreadPoolExecutor(max_workers=2) as ex:
         player_future = ex.submit(
             lambda: db.table("players").select(
-                "id, username, xp, total_points, season_points, all_time_captures, distance_walked_m"
+                "id, username, xp, total_points, season_points, all_time_captures, distance_walked_m, title, title_earned_at"
             ).eq("id", player_id).limit(1).execute()
         )
         trophies_future = ex.submit(

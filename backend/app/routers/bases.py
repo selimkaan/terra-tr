@@ -1,6 +1,9 @@
 import time
-from fastapi import APIRouter, Depends, Query
+from datetime import date
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, validator
 from app.database import get_db
+from app.auth import get_current_player
 
 router = APIRouter()
 
@@ -66,10 +69,90 @@ def rising_targets(
     return {"bases": neutral[:limit]}
 
 
+@router.get("/lucky")
+def get_lucky_base(
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    """Return today's lucky base for the player's city."""
+    today = date.today().isoformat()
+    result = db.table("lucky_bases").select("*, bases(*)").eq(
+        "city_id", player["city_id"]
+    ).eq("active_date", today).maybe_single().execute()
+    if not result.data:
+        return {"lucky_base": None}
+    return {"lucky_base": result.data}
+
+
+@router.get("/koth")
+def get_koth_bases(
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    """Return King of the Hill bases for the current season in the player's city."""
+    result = db.table("koth_bases").select(
+        "*, bases(*), seasons!inner(id, city_id, ended_at)"
+    ).eq("seasons.city_id", player["city_id"]).is_("seasons.ended_at", "null").execute()
+    return {"koth_bases": result.data or []}
+
+
 @router.get("/{base_id}")
 def get_base(base_id: str, db=Depends(get_db)):
     result = db.table("bases_with_owner").select("*").eq("id", base_id).maybe_single().execute()
     if not result.data:
-        from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Base not found")
     return result.data
+
+
+@router.get("/{base_id}/history")
+def get_base_history(base_id: str, db=Depends(get_db)):
+    """Return the last 50 history events for a base, newest first, with player username."""
+    result = db.table("base_history").select(
+        "*, players(username)"
+    ).eq("base_id", base_id).order("created_at", desc=True).limit(50).execute()
+    return {"history": result.data or []}
+
+
+class SetBaseNameRequest(BaseModel):
+    custom_name: str
+
+    @validator("custom_name")
+    def validate_length(cls, v):
+        v = v.strip()
+        if not v:
+            raise ValueError("custom_name cannot be empty")
+        if len(v) > 30:
+            raise ValueError("custom_name must be 30 characters or fewer")
+        return v
+
+
+@router.post("/{base_id}/name")
+def set_base_name(
+    base_id: str,
+    body: SetBaseNameRequest,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    """Set a custom name on a base. Requires ownership and consecutive_days >= 14."""
+    ownership = db.table("base_ownership").select(
+        "captured_by, consecutive_days"
+    ).eq("base_id", base_id).maybe_single().execute()
+
+    if not ownership.data:
+        raise HTTPException(status_code=404, detail="Base has no owner")
+
+    if ownership.data["captured_by"] != player["id"]:
+        raise HTTPException(status_code=403, detail="You do not own this base")
+
+    if (ownership.data.get("consecutive_days") or 0) < 14:
+        raise HTTPException(
+            status_code=400,
+            detail="You must hold this base for at least 14 consecutive days to set a custom name",
+        )
+
+    db.table("base_ownership").update({
+        "custom_name": body.custom_name,
+        "custom_name_by": player["id"],
+    }).eq("base_id", base_id).execute()
+
+    return {"status": "ok", "custom_name": body.custom_name}

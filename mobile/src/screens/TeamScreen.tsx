@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import {
   View, Text, StyleSheet, Pressable, FlatList, TextInput,
-  Alert, ActivityIndicator, ScrollView
+  Alert, ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform
 } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { teamsApi, TeamDetail, JoinRequest } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
 
@@ -17,6 +18,9 @@ export default function TeamScreen() {
   const [showCreate, setShowCreate] = useState(false);
   const [newTeamName, setNewTeamName] = useState("");
   const [newTeamColor, setNewTeamColor] = useState("#4CAF50");
+
+  // Clipboard feedback
+  const [codeCopied, setCodeCopied] = useState(false);
 
   // Join by code
   const [showJoinCode, setShowJoinCode] = useState(false);
@@ -110,6 +114,12 @@ export default function TeamScreen() {
     }
   };
 
+  const handleCopyCode = async (code: string) => {
+    await Clipboard.setStringAsync(code);
+    setCodeCopied(true);
+    setTimeout(() => setCodeCopied(false), 2000);
+  };
+
   const handleLeave = () => {
     Alert.alert("Leave team?", "You'll need to rejoin or create a new team.", [
       { text: "Cancel", style: "cancel" },
@@ -183,6 +193,7 @@ export default function TeamScreen() {
         )}
 
         {showJoinCode && (
+          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <View style={styles.createForm}>
             <Text style={styles.label}>Enter 6-character team code</Text>
             <View style={{ flexDirection: "row", gap: 10 }}>
@@ -225,6 +236,7 @@ export default function TeamScreen() {
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </View>
+          </KeyboardAvoidingView>
         )}
       </View>
     );
@@ -251,6 +263,19 @@ export default function TeamScreen() {
           <Text style={styles.statLabel}>All-time pts</Text>
         </View>
       </View>
+
+      {/* Invite code — moved here, right after stats, before member list */}
+      {t.join_code && (
+        <View style={styles.codeCard}>
+          <Text style={styles.codeLabel}>Invite Code</Text>
+          <Pressable onPress={() => handleCopyCode(t.join_code!)}>
+            <Text style={styles.codeValue}>{t.join_code}</Text>
+          </Pressable>
+          <Text style={styles.codeSub}>
+            {codeCopied ? "Copied!" : "Tap the code to copy · Share with friends to join your team"}
+          </Text>
+        </View>
+      )}
 
       <Text style={styles.sectionTitle}>Members</Text>
       {t.members.map((m) => (
@@ -286,17 +311,6 @@ export default function TeamScreen() {
             </View>
           ))}
         </>
-      )}
-
-      {/* Invite code — visible to all members so anyone can share it */}
-      {t.join_code && (
-        <View style={styles.codeCard}>
-          <View>
-            <Text style={styles.codeLabel}>Invite Code</Text>
-            <Text style={styles.codeValue}>{t.join_code}</Text>
-          </View>
-          <Text style={styles.codeSub}>Share this with friends to join your team</Text>
-        </View>
       )}
 
       <Pressable style={[styles.btn, styles.btnDanger, { marginTop: 32 }]} onPress={handleLeave}>

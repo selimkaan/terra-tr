@@ -161,6 +161,8 @@ export function useAutoCapture(): {
       }
 
       // ── VISIT TICKING (all players) ───────────────────────────────────────
+      // Once registered, visits earn +1 pt/hr passively — no need to stay nearby.
+      // Only cancelled when ownership changes.
       const existing = visitState.current.get(base.id);
       if (existing) {
         const ownerChanged =
@@ -177,7 +179,8 @@ export function useAutoCapture(): {
           });
         } else if (now - existing.lastAward >= VISIT_INTERVAL_MS) {
           existing.lastAward = now;
-          visitApi.claim(base.id, userLat, userLon)
+          // Pass 0,0 for lat/lon — server skips proximity on subsequent claims
+          visitApi.claim(base.id, userLat ?? 0, userLon ?? 0)
             .then(() => {
               playersApi.getMe().then(setPlayer).catch(() => {});
             })

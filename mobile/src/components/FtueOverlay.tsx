@@ -1,35 +1,153 @@
 /**
  * FTUE (First Time User Experience) overlay.
- * Only handles step 4: post-first-capture celebration + account creation.
+ *
+ * Steps:
+ *   0 — inactive (explainer not yet seen)
+ *   1 — "Find your nearest base" — pulsing arrow + distance to nearest capturable base
+ *   2 — "Get closer" — shown when player is moving toward nearest base but not yet in range
+ *   3 — "Capture it!" — shown when player is within 30m of a capturable base
+ *   4 — post-first-capture celebration + account creation
+ *   5 — done (never show again)
  */
-import React, { useState } from "react";
-import { View, Text, StyleSheet, Pressable, TextInput } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  TextInput,
+  Animated,
+} from "react-native";
 import { useGameStore } from "../store/useGameStore";
-import { playersApi } from "../services/api";
+import { playersApi, Base } from "../services/api";
+import { distanceM } from "../utils/geo";
+import { bearing, arrowChar } from "../utils/bearing";
 
 export default function FtueOverlay() {
   const ftueStep = useGameStore((s) => s.ftueStep);
   const setFtueStep = useGameStore((s) => s.setFtueStep);
   const setPlayer = useGameStore((s) => s.setPlayer);
   const player = useGameStore((s) => s.player);
+  const bases = useGameStore((s) => s.bases);
+  const userLat = useGameStore((s) => s.userLat);
+  const userLon = useGameStore((s) => s.userLon);
 
   const [username, setUsername] = useState("");
   const [saving, setSaving] = useState(false);
   const [usernameError, setUsernameError] = useState("");
 
-  // Only render at step 4 — post-first-capture celebration
+  // Pulse animation for the guide banner
+  const pulseAnim = useMemo(() => new Animated.Value(1), []);
+  useEffect(() => {
+    if (ftueStep >= 1 && ftueStep <= 3) {
+      const loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseAnim, { toValue: 1.08, duration: 800, useNativeDriver: true }),
+          Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+        ])
+      );
+      loop.start();
+      return () => loop.stop();
+    }
+  }, [ftueStep]);
+
+  // Find nearest capturable base
+  const nearest = useMemo(() => {
+    if (!userLat || !userLon || bases.length === 0) return null;
+    const today = new Date().toISOString().slice(0, 10);
+    const capturable = bases.filter(
+      (b) =>
+        b.captured_by !== player?.id &&
+        !(player?.team_id && b.team_id === player.team_id) &&
+        b.fortified_until !== today
+    );
+    if (capturable.length === 0) return null;
+    let best: Base | null = null;
+    let bestDist = Infinity;
+    for (const b of capturable) {
+      const d = distanceM(userLat, userLon, b.lat, b.lon);
+      if (d < bestDist) {
+        bestDist = d;
+        best = b;
+      }
+    }
+    return best ? { base: best, dist: Math.round(bestDist) } : null;
+  }, [bases, userLat, userLon, player?.id, player?.team_id]);
+
+  // Auto-advance FTUE steps 1-3 based on proximity
+  useEffect(() => {
+    if (ftueStep < 1 || ftueStep > 3 || !nearest) return;
+    if (nearest.dist <= 30) {
+      setFtueStep(3);
+    } else if (nearest.dist <= 200) {
+      setFtueStep(2);
+    } else if (ftueStep === 3) {
+      setFtueStep(2); // moved away from range
+    }
+  }, [nearest?.dist, ftueStep]);
+
+  // Skip completely if FTUE is done
+  if (ftueStep === 0 || ftueStep >= 5) return null;
+  if (player?.ftue_completed && ftueStep < 4) return null;
+
+  // ── Steps 1-3: Guided walk to first base ────────────────────────────────
+  if (ftueStep >= 1 && ftueStep <= 3 && nearest) {
+    const dir =
+      userLat && userLon
+        ? bearing(userLat, userLon, nearest.base.lat, nearest.base.lon)
+        : 0;
+    const arrow = arrowChar(dir);
+    const inRange = nearest.dist <= 30;
+
+    return (
+      <Animated.View
+        style={[
+          styles.guideBanner,
+          inRange && styles.guideBannerReady,
+          { transform: [{ scale: pulseAnim }] },
+        ]}
+        pointerEvents="box-none"
+      >
+        <Pressable style={styles.guideClose} onPress={() => setFtueStep(5)} hitSlop={12}>
+          <Text style={styles.guideCloseText}>✕</Text>
+        </Pressable>
+        <Text style={styles.guideArrow}>{inRange ? "✓" : arrow}</Text>
+        <View style={styles.guideTextCol}>
+          <Text style={styles.guideTitle}>
+            {inRange
+              ? "You're here! Tap the base to capture it"
+              : `${nearest.base.name} — ${nearest.dist}m`}
+          </Text>
+          <Text style={styles.guideSub}>
+            {inRange
+              ? "Tap the green dot on the map, then press Capture"
+              : ftueStep === 1
+              ? "Walk to this base to capture your first territory"
+              : "Getting closer — keep going!"}
+          </Text>
+        </View>
+      </Animated.View>
+    );
+  }
+
+  // ── Step 4: Post-first-capture celebration ──────────────────────────────
   if (ftueStep !== 4) return null;
 
-  // Account already exists — just show the celebration
   if (player?.username) {
     return (
       <View style={styles.celebration}>
         <Text style={styles.celebrationTitle}>First base captured! 🎉</Text>
         <Text style={styles.body}>
-          You just walked to earn that. Keep capturing bases — hold them to earn points every hour.
+          You just walked to earn that. Keep capturing bases — hold them to earn
+          points every hour.
         </Text>
+        <View style={styles.nextTips}>
+          <Text style={styles.nextTip}>→ Fortify it tomorrow to start a streak</Text>
+          <Text style={styles.nextTip}>→ Capture nearby bases to form a corridor (×1.25-×2.00 bonus)</Text>
+          <Text style={styles.nextTip}>→ Check the leaderboard to see your rank</Text>
+        </View>
         <Pressable style={styles.btn} onPress={() => setFtueStep(5)}>
-          <Text style={styles.btnText}>Keep playing</Text>
+          <Text style={styles.btnText}>Let's go</Text>
         </Pressable>
       </View>
     );
@@ -37,8 +155,14 @@ export default function FtueOverlay() {
 
   const handleFinish = async () => {
     const name = username.trim();
-    if (!name) { setUsernameError("Enter a username to continue"); return; }
-    if (name.length < 3) { setUsernameError("At least 3 characters"); return; }
+    if (!name) {
+      setUsernameError("Enter a username to continue");
+      return;
+    }
+    if (name.length < 3) {
+      setUsernameError("At least 3 characters");
+      return;
+    }
     setSaving(true);
     setUsernameError("");
     try {
@@ -56,44 +180,167 @@ export default function FtueOverlay() {
     <View style={styles.celebration}>
       <Text style={styles.celebrationTitle}>First base captured! 🎉</Text>
       <Text style={styles.body}>
-        You just walked to earn that. Keep capturing bases — hold them to earn points every hour.
+        You just walked to earn that. Keep capturing bases — hold them to earn
+        points every hour.
       </Text>
+      <View style={styles.nextTips}>
+        <Text style={styles.nextTip}>→ Fortify it tomorrow to start a streak</Text>
+        <Text style={styles.nextTip}>→ Capture nearby bases for corridor bonuses</Text>
+        <Text style={styles.nextTip}>→ Check the leaderboard to see your rank</Text>
+      </View>
       <Text style={styles.label}>Choose your username</Text>
       <TextInput
         style={styles.input}
         placeholder="e.g. nighthawk, atlas…"
         placeholderTextColor="#555"
         value={username}
-        onChangeText={(t) => { setUsername(t); setUsernameError(""); }}
+        onChangeText={(t) => {
+          setUsername(t);
+          setUsernameError("");
+        }}
         autoCapitalize="none"
         maxLength={20}
       />
-      {usernameError ? <Text style={styles.error}>{usernameError}</Text> : null}
-      <Pressable style={[styles.btn, saving && { opacity: 0.5 }]} onPress={handleFinish} disabled={saving}>
-        <Text style={styles.btnText}>{saving ? "Saving..." : "Start playing"}</Text>
+      {usernameError ? (
+        <Text style={styles.error}>{usernameError}</Text>
+      ) : null}
+      <Pressable
+        style={[styles.btn, saving && { opacity: 0.5 }]}
+        onPress={handleFinish}
+        disabled={saving}
+      >
+        <Text style={styles.btnText}>
+          {saving ? "Saving..." : "Start playing"}
+        </Text>
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // ── Guide banner (steps 1-3) ──────────────────────────────────────────
+  guideBanner: {
+    position: "absolute",
+    top: 280,
+    left: 16,
+    right: 16,
+    backgroundColor: "rgba(0,0,0,0.88)",
+    borderRadius: 16,
+    padding: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    borderWidth: 1.5,
+    borderColor: "#4CAF50",
+    shadowColor: "#4CAF50",
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  guideBannerReady: {
+    borderColor: "#FFD700",
+    shadowColor: "#FFD700",
+  },
+  guideClose: {
+    position: "absolute",
+    top: 10,
+    right: 10,
+    zIndex: 1,
+  },
+  guideCloseText: {
+    color: "#666",
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  guideArrow: {
+    fontSize: 32,
+    color: "#4CAF50",
+    fontWeight: "800",
+    width: 40,
+    textAlign: "center",
+  },
+  guideTextCol: { flex: 1 },
+  guideTitle: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
+    marginBottom: 3,
+  },
+  guideSub: {
+    color: "#AAAAAA",
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  // ── Celebration (step 4) ──────────────────────────────────────────────
   celebration: {
     position: "absolute",
-    inset: 0,
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
     backgroundColor: "rgba(0,0,0,0.92)",
     justifyContent: "center",
     alignItems: "center",
     padding: 32,
   },
-  celebrationTitle: { color: "#4CAF50", fontSize: 24, fontWeight: "800", marginBottom: 12 },
-  body: { color: "#AAAAAA", fontSize: 15, lineHeight: 22, marginBottom: 20, textAlign: "center" },
-  label: { color: "#FFFFFF", fontSize: 14, fontWeight: "600", marginBottom: 8, alignSelf: "flex-start" },
-  input: {
-    width: "100%", backgroundColor: "#1A1A1A", borderRadius: 10,
-    padding: 14, color: "#FFF", fontSize: 16, marginBottom: 8,
-    borderWidth: 1, borderColor: "#333",
+  celebrationTitle: {
+    color: "#4CAF50",
+    fontSize: 24,
+    fontWeight: "800",
+    marginBottom: 12,
   },
-  error: { color: "#EF5350", fontSize: 13, marginBottom: 8, alignSelf: "flex-start" },
-  btn: { width: "100%", backgroundColor: "#4CAF50", borderRadius: 12, paddingVertical: 14, alignItems: "center", marginTop: 4 },
+  body: {
+    color: "#AAAAAA",
+    fontSize: 15,
+    lineHeight: 22,
+    marginBottom: 16,
+    textAlign: "center",
+  },
+  nextTips: {
+    width: "100%",
+    backgroundColor: "#111",
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 20,
+    gap: 8,
+  },
+  nextTip: {
+    color: "#CCCCCC",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  label: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "600",
+    marginBottom: 8,
+    alignSelf: "flex-start",
+  },
+  input: {
+    width: "100%",
+    backgroundColor: "#1A1A1A",
+    borderRadius: 10,
+    padding: 14,
+    color: "#FFF",
+    fontSize: 16,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: "#333",
+  },
+  error: {
+    color: "#EF5350",
+    fontSize: 13,
+    marginBottom: 8,
+    alignSelf: "flex-start",
+  },
+  btn: {
+    width: "100%",
+    backgroundColor: "#4CAF50",
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginTop: 4,
+  },
   btnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
 });

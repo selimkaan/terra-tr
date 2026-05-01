@@ -16,6 +16,7 @@ const MIN_STORE_DIST_M = 10; // skip Zustand update if moved < 10m (reduces nois
 
 export function useLocation(cityId: string | undefined) {
   const setUserLocation = useGameStore((s) => s.setUserLocation);
+  const setHeading = useGameStore((s) => s.setHeading);
   const player = useGameStore((s) => s.player);
   const team = useGameStore((s) => s.team);
   const lastBroadcast = useRef(0);
@@ -44,10 +45,17 @@ export function useLocation(cityId: string | undefined) {
 
   useEffect(() => {
     let sub: Location.LocationSubscription | null = null;
+    let headingSub: Location.LocationSubscription | null = null;
 
     (async () => {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== "granted") return;
+
+      // Compass heading subscription
+      headingSub = await Location.watchHeadingAsync((h) => {
+        if (h.trueHeading >= 0) setHeading(h.trueHeading);
+        else if (h.magHeading >= 0) setHeading(h.magHeading);
+      });
 
       sub = await Location.watchPositionAsync(
         {
@@ -86,6 +94,7 @@ export function useLocation(cityId: string | undefined) {
 
     return () => {
       sub?.remove();
+      headingSub?.remove();
     };
   }, [player?.id]);
 }

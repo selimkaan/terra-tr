@@ -60,19 +60,6 @@ export const playersApi = {
     request<{ players: Player[] }>("GET", "/v1/players/search", undefined, { username }),
 };
 
-// ── Bases ────────────────────────────────────────────────────────────────────
-export const basesApi = {
-  list: (cityId: string, lat: number, lon: number, radiusM = 5000) =>
-    request<{ bases: Base[] }>("GET", "/v1/bases", undefined, {
-      city_id: cityId, lat, lon, radius_m: radiusM,
-    }),
-  rising: (cityId: string, lat: number, lon: number) =>
-    request<{ bases: Base[] }>("GET", "/v1/bases/rising", undefined, {
-      city_id: cityId, lat, lon,
-    }),
-  get: (baseId: string) => request<Base>("GET", `/v1/bases/${baseId}`),
-};
-
 // ── Capture ──────────────────────────────────────────────────────────────────
 export const captureApi = {
   start: (baseId: string, lat: number, lon: number) =>
@@ -148,6 +135,55 @@ export const friendsApi = {
   list: () => request<{ friends: Friend[]; incoming: Friend[]; outgoing: Friend[] }>("GET", "/v1/friends"),
 };
 
+// ── Base history / special bases ─────────────────────────────────────────────
+export const basesApi = {
+  list: (cityId: string, lat: number, lon: number, radiusM = 5000) =>
+    request<{ bases: Base[] }>("GET", "/v1/bases", undefined, {
+      city_id: cityId, lat, lon, radius_m: radiusM,
+    }),
+  rising: (cityId: string, lat: number, lon: number) =>
+    request<{ bases: Base[] }>("GET", "/v1/bases/rising", undefined, {
+      city_id: cityId, lat, lon,
+    }),
+  get: (baseId: string) => request<Base>("GET", `/v1/bases/${baseId}`),
+  history: (baseId: string) =>
+    request<{ history: BaseHistoryEntry[] }>("GET", `/v1/bases/${baseId}/history`),
+  lucky: (cityId: string) =>
+    request<{ lucky_base: LuckyBase | null }>("GET", "/v1/bases/lucky", undefined, { city_id: cityId }),
+  koth: (cityId: string) =>
+    request<{ bases: KothBase[] }>("GET", "/v1/bases/koth", undefined, { city_id: cityId }),
+  setName: (baseId: string, customName: string) =>
+    request<{ status: string }>("POST", `/v1/bases/${baseId}/name`, { custom_name: customName }),
+};
+
+// ── Notifications ─────────────────────────────────────────────────────────────
+export const notificationsApi = {
+  list: (limit = 50) =>
+    request<{ notifications: Notification[] }>("GET", "/v1/notifications", undefined, { limit }),
+  unreadCount: () =>
+    request<{ count: number }>("GET", "/v1/notifications/unread-count"),
+  markRead: (id: string) =>
+    request<{ status: string }>("POST", `/v1/notifications/${id}/read`),
+  markAllRead: () =>
+    request<{ status: string }>("POST", "/v1/notifications/read-all"),
+};
+
+// ── Titles ────────────────────────────────────────────────────────────────────
+export const titlesApi = {
+  available: () =>
+    request<{ titles: TitleInfo[]; current_title: string | null }>("GET", "/v1/titles/available"),
+  equip: (title: string) =>
+    request<{ status: string; title: string }>("POST", "/v1/titles/equip", { title }),
+};
+
+// ── Awards ────────────────────────────────────────────────────────────────────
+export const awardsApi = {
+  current: () =>
+    request<{ awards: SeasonAward[]; season_id: string }>("GET", "/v1/awards"),
+  history: () =>
+    request<{ awards: SeasonAward[] }>("GET", "/v1/awards/history"),
+};
+
 // ── Battles ──────────────────────────────────────────────────────────────────
 export const battlesApi = {
   /**
@@ -220,6 +256,12 @@ export interface Base {
   capture_bonus_pts: number;
   bonus_claimed_date: string | null;
   fortified_until: string | null;
+  is_ghost: boolean;
+  is_lucky: boolean;
+  is_koth: boolean;
+  has_bounty: boolean;
+  bounty_bonus: number;
+  custom_name: string | null;
 }
 
 export interface Team {
@@ -357,6 +399,11 @@ export interface CaptureResult {
   points_awarded: number;
   bonus_already_claimed: boolean;
   base_id: string;
+  is_lucky?: boolean;
+  is_koth?: boolean;
+  bounty_bonus?: number;
+  is_ghost?: boolean;
+  multiplier?: number;
 }
 
 export interface FortifyResult {
@@ -364,5 +411,64 @@ export interface FortifyResult {
   base_id: string;
   fortified_until: string;
   points_awarded: number;
+}
+
+export interface BaseHistoryEntry {
+  id: string;
+  base_id: string;
+  player_id: string | null;
+  team_id: string | null;
+  action: "captured" | "fortified" | "lost" | "neutralized";
+  points: number;
+  created_at: string;
+  players?: { username: string };
+}
+
+export interface LuckyBase {
+  id: string;
+  city_id: string;
+  base_id: string;
+  active_date: string;
+  multiplier: number;
+  claimed_by: string | null;
+}
+
+export interface KothBase {
+  id: string;
+  base_id: string;
+  base_name: string;
+  multiplier: number;
+}
+
+export interface Notification {
+  id: string;
+  player_id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  read: boolean;
+  created_at: string;
+}
+
+export interface TitleInfo {
+  title: string;
+  earned: boolean;
+  progress: number;
+  current: number;
+  required: number;
+}
+
+export interface SeasonAward {
+  id: string;
+  season_id: string;
+  city_id: string;
+  category: string;
+  player_id: string | null;
+  team_id: string | null;
+  value: number;
+  created_at: string;
+  players?: { username: string; color: string | null };
+  teams?: { name: string; color: string };
 }
 

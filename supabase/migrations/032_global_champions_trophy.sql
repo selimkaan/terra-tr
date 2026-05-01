@@ -25,6 +25,8 @@ ALTER TABLE trophies
     );
 
 -- ── 2. Update legacy_team_standings view to expose both counts ────────────────
+-- Must drop first because column names changed (trophy_count → district/global)
+DROP VIEW IF EXISTS legacy_team_standings;
 
 CREATE OR REPLACE VIEW legacy_team_standings AS
 SELECT

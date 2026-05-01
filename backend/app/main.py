@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import bases, capture, teams, chat, leaderboard, players, friends, admin, visit, battles
+from app.routers import bases, capture, teams, chat, leaderboard, players, friends, admin, visit, battles, notifications, titles, awards
 from app.database import get_db
 
 
@@ -40,7 +40,10 @@ app.include_router(leaderboard.router, prefix="/v1/leaderboard", tags=["leaderbo
 app.include_router(friends.router,     prefix="/v1/friends",     tags=["friends"])
 app.include_router(visit.router,       prefix="/v1/visit",       tags=["visit"])
 app.include_router(admin.router,       prefix="/v1/admin",       tags=["admin"])
-app.include_router(battles.router,     prefix="/v1/battles",     tags=["battles"])
+app.include_router(battles.router,       prefix="/v1/battles",       tags=["battles"])
+app.include_router(notifications.router, prefix="/v1/notifications", tags=["notifications"])
+app.include_router(titles.router,        prefix="/v1/titles",        tags=["titles"])
+app.include_router(awards.router,        prefix="/v1/awards",        tags=["awards"])
 
 
 @app.get("/health")

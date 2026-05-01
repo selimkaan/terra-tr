@@ -26,6 +26,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export const EXPLAINER_SEEN_KEY = "terra_explainer_seen";
 import {
+  AppState,
   Animated,
   Dimensions,
   Easing,
@@ -745,6 +746,15 @@ export default function ExplainerScreen() {
   const [scene, setScene]     = useState(0);
   const [done, setDone]       = useState(false);
   const fadeAnim              = useRef(new Animated.Value(1)).current;
+  const appActive             = useRef(true);
+
+  // Pause auto-advance while app is backgrounded
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      appActive.current = state === "active";
+    });
+    return () => sub.remove();
+  }, []);
 
   const advance = useCallback(() => {
     Animated.timing(fadeAnim, { toValue: 0, duration: FADE_MS, useNativeDriver: true }).start(() => {
@@ -766,9 +776,20 @@ export default function ExplainerScreen() {
   // Auto-advance
   useEffect(() => {
     if (done) return;
-    const t = setTimeout(advance, DURATIONS[scene]);
+    const t = setTimeout(() => {
+      if (!appActive.current) return;
+      advance();
+    }, DURATIONS[scene]);
     return () => clearTimeout(t);
   }, [scene, done]);
+
+  // Mark explainer seen as soon as the last scene completes so that killing
+  // the app before pressing "Back to Game" still prevents a re-show.
+  useEffect(() => {
+    if (done) {
+      AsyncStorage.setItem(EXPLAINER_SEEN_KEY, "1");
+    }
+  }, [done]);
 
   const SceneComponent = SCENES[scene];
 

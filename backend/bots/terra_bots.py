@@ -281,6 +281,10 @@ def today_str() -> str:
     return datetime.now(timezone.utc).date().isoformat()
 
 
+# Chance a bot "forgets" to fortify a base — leaves openings for real players.
+# 30% skip means ~1 in 3 bot bases will be left unfortified each day.
+FORTIFY_SKIP_CHANCE = 0.30
+
 _CITY_TZ = ZoneInfo("America/Los_Angeles")
 
 
@@ -342,10 +346,13 @@ def run_defender(run: BotRun, token: str, player: dict, bases: list[dict], bot_p
     tokens  = player.get("capture_tokens", 0)
     premium = player.get("is_premium", False)
 
-    # Fortify own bases first
+    # Fortify own bases — skip some randomly to leave openings for real players
     own_bases = [b for b in bases if b.get("captured_by") == pid]
     for base in own_bases:
         if _fortifiable(base, pid, team_id):
+            if random.random() < FORTIFY_SKIP_CHANCE:
+                print(f"  [{run.bot['username']}] skipping fortify on {base.get('name', base['id'])} (random)")
+                continue
             do_fortify(run, token, base)
 
     # If no own bases, capture one (only within the capture window)
@@ -366,7 +373,7 @@ def run_team_follower(run: BotRun, token: str, player: dict, bases: list[dict], 
     tokens  = player.get("capture_tokens", 0)
     premium = player.get("is_premium", False)
 
-    # Fortify teammate's bases (earns +10 pts each)
+    # Fortify teammate's bases — skip some randomly
     teammate_bases = [
         b for b in bases
         if b.get("team_id") == team_id
@@ -374,11 +381,15 @@ def run_team_follower(run: BotRun, token: str, player: dict, bases: list[dict], 
         and _fortifiable(b, pid, team_id)
     ]
     for base in teammate_bases[:3]:
+        if random.random() < FORTIFY_SKIP_CHANCE:
+            continue
         do_fortify(run, token, base)
 
-    # Also fortify own bases
+    # Also fortify own bases — skip some randomly
     own_bases = [b for b in bases if b.get("captured_by") == pid and _fortifiable(b, pid, team_id)]
     for base in own_bases[:2]:
+        if random.random() < FORTIFY_SKIP_CHANCE:
+            continue
         do_fortify(run, token, base)
 
     # If nothing to fortify, try a capture (only within the capture window)
@@ -396,9 +407,11 @@ def run_solo_casual(run: BotRun, token: str, player: dict, bases: list[dict], bo
     tokens  = player.get("capture_tokens", 0)
     premium = player.get("is_premium", False)
 
-    # Fortify own bases
+    # Fortify own bases — solo casuals are lazier, skip more often
     own_bases = [b for b in bases if b.get("captured_by") == pid and _fortifiable(b, pid, team_id)]
     for base in own_bases[:2]:
+        if random.random() < FORTIFY_SKIP_CHANCE * 1.5:  # 45% skip — casuals forget more
+            continue
         do_fortify(run, token, base)
 
     # Capture 1 random enemy base (only within the capture window)

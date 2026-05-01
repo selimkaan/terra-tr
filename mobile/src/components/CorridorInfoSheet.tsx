@@ -30,9 +30,9 @@ function formatMult(mult: number): string {
 }
 
 const TIERS = [
-  { bases: "2 bases", mult: "×1.1", pct: "+10%" },
-  { bases: "3 bases", mult: "×1.2", pct: "+20%" },
-  { bases: "4+ bases", mult: "×1.35", pct: "+35%" },
+  { bases: "2 bases", mult: "×1.25", pct: "+25%" },
+  { bases: "3 bases", mult: "×1.60", pct: "+60%" },
+  { bases: "4+ bases", mult: "×2.00", pct: "+100%" },
 ];
 
 export default function CorridorInfoSheet({ info, onClose }: Props) {

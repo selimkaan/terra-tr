@@ -65,17 +65,14 @@ def claim_visit(
     if not base.data.get("captured_by"):
         raise HTTPException(status_code=400, detail="Can only claim visit bonus on held bases")
 
-    # 4. Proximity check
+    # 4. Proximity check — only required on first visit of the day.
+    #    Once registered, subsequent hourly claims don't require proximity;
+    #    the player earns +1 pt/hr until the base changes hands.
     dist_m = haversine(
         (base.data["lat"], base.data["lon"]),
         (body.lat, body.lon),
         unit=Unit.METERS,
     )
-    if dist_m > settings.capture_radius_m:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Too far from base ({dist_m:.0f}m, max {settings.capture_radius_m}m)",
-        )
 
     # 5. Load existing visit record for today (if any)
     existing = (
@@ -100,7 +97,14 @@ def claim_visit(
                 status_code=429,
                 detail=f"Visit already claimed — come back in ~{wait_min} min",
             )
+        # No proximity check — already registered, earns passively
     else:
+        # First visit: must be within 30m
+        if dist_m > settings.capture_radius_m:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Too far from base ({dist_m:.0f}m, max {settings.capture_radius_m}m)",
+            )
         # 3b. Daily base cap — count unique bases visited today
         daily_count = (
             db.table("visit_bonuses")

@@ -1,9 +1,10 @@
 /**
  * Bottom sheet shown when tapping a base on the map.
  * Shows: name, owner, distance, capture bonus, fortification status.
+ * Special base indicators: ghost, lucky, KOTH, bounty.
  * CTA: Capture / Your Base / Fortify / Get Closer.
  */
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -12,9 +13,12 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
+  TextInput,
+  Alert,
+  ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Base } from "../services/api";
+import { Base, basesApi, BaseHistoryEntry } from "../services/api";
 import { distanceM } from "../utils/geo";
 import CorridorInfoSheet, { CorridorInfo } from "./CorridorInfoSheet";
 
@@ -24,6 +28,7 @@ interface Props {
   onCapture: () => void;
   onFortify: () => void;
   onVisit: () => void;
+  onNavigate?: () => void;
   playerLat: number | null;
   playerLon: number | null;
   gpsAccuracy: number | null;  // metres — null until first fix
@@ -46,6 +51,7 @@ export default function BasePanelSheet({
   onCapture,
   onFortify,
   onVisit,
+  onNavigate,
   playerLat,
   playerLon,
   gpsAccuracy,
@@ -58,7 +64,40 @@ export default function BasePanelSheet({
 }: Props) {
   const corridorMult = corridorInfo?.mult ?? 1.0;
   const [showCorridorSheet, setShowCorridorSheet] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [history, setHistory] = useState<BaseHistoryEntry[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyFetched, setHistoryFetched] = useState(false);
+  const [showNameModal, setShowNameModal] = useState(false);
+  const [nameInput, setNameInput] = useState(base.custom_name ?? "");
+  const [nameSaving, setNameSaving] = useState(false);
   const insets = useSafeAreaInsets();
+
+  const loadHistory = useCallback(async () => {
+    if (historyFetched) { setShowHistory((v) => !v); return; }
+    setHistoryLoading(true);
+    try {
+      const res = await basesApi.history(base.id);
+      setHistory(res.history);
+      setHistoryFetched(true);
+      setShowHistory(true);
+    } catch {}
+    setHistoryLoading(false);
+  }, [base.id, historyFetched]);
+
+  const handleSaveName = async () => {
+    const trimmed = nameInput.trim();
+    if (!trimmed) return;
+    setNameSaving(true);
+    try {
+      await basesApi.setName(base.id, trimmed);
+      Alert.alert("Name saved!", `This base is now known as "${trimmed}".`);
+      setShowNameModal(false);
+    } catch (e: any) {
+      Alert.alert("Error", e.message);
+    }
+    setNameSaving(false);
+  };
 
   const distM = useMemo(() => {
     if (playerLat === null || playerLon === null) return null;
@@ -115,6 +154,9 @@ export default function BasePanelSheet({
     ? "Held by anonymous"
     : "Neutral";
 
+  // What the attacker would earn per hour AFTER capturing (consecutive_days resets to 0)
+  const attackerHoldPtsPerHr = Math.round(HOLD_PTS_BASE * 1.0); // no corridor for attacker yet
+
   return (
     <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
       {/* Drag handle */}
@@ -129,15 +171,53 @@ export default function BasePanelSheet({
         {/* Header — paddingRight reserves space for the absolute close button */}
         <View style={styles.header}>
           <View style={[styles.teamDot, { backgroundColor: base.team_color ?? "#555555" }]} />
-          <Text style={styles.name}>{base.name}</Text>
+          <Text style={[styles.name, base.is_ghost && styles.ghostName]}>{base.name}</Text>
           {isFortified && <Text style={styles.fortifiedBadge}>🔒</Text>}
         </View>
 
-        {/* Owner + days held */}
+        {/* Custom name */}
+        {base.custom_name ? (
+          <Text style={styles.customName}>"{base.custom_name}"</Text>
+        ) : null}
+
+        {/* Special base badges */}
+        {(base.is_ghost || base.is_lucky || base.is_koth || base.has_bounty) ? (
+          <View style={styles.badgeRow}>
+            {base.is_ghost && (
+              <View style={[styles.badge, styles.badgeGhost]}>
+                <Text style={styles.badgeIcon}>👻</Text>
+                <Text style={styles.badgeText}>Ghost Base — 0 tokens</Text>
+              </View>
+            )}
+            {base.is_lucky && (
+              <View style={[styles.badge, styles.badgeLucky]}>
+                <Text style={styles.badgeIcon}>⭐</Text>
+                <Text style={styles.badgeText}>Lucky Base — 3× points!</Text>
+              </View>
+            )}
+            {base.is_koth && (
+              <View style={[styles.badge, styles.badgeKoth]}>
+                <Text style={styles.badgeIcon}>👑</Text>
+                <Text style={styles.badgeText}>King of the Hill — 5× points!</Text>
+              </View>
+            )}
+            {base.has_bounty && (
+              <View style={[styles.badge, styles.badgeBounty]}>
+                <Text style={styles.badgeIcon}>🎯</Text>
+                <Text style={styles.badgeText}>Bounty: +{base.bounty_bonus} pts</Text>
+              </View>
+            )}
+          </View>
+        ) : null}
+
+        {/* Owner + days held + current earnings */}
         <View style={styles.metaRow}>
           <Text style={[styles.meta, isOwned && styles.metaOwned]}>{ownerLabel}</Text>
           {base.consecutive_days > 0 && (
             <Text style={styles.metaBadge}>{base.consecutive_days}d held</Text>
+          )}
+          {!isNeutral && !isOwned && (
+            <Text style={styles.metaBadge}>+{holderPtsPerHr} pts/hr</Text>
           )}
           {capturedToday && (
             <Text style={styles.safeTag}>Fortified today</Text>
@@ -146,19 +226,6 @@ export default function BasePanelSheet({
             <Text style={styles.fortifiedTag}>🔒 Fortified</Text>
           )}
         </View>
-
-        {/* Distance / GPS feedback */}
-        {physicallyClose && !gpsGoodEnough ? (
-          <Text style={styles.gpsWeak}>
-            GPS signal too weak — move to open sky to interact
-          </Text>
-        ) : distM !== null && !inRange ? (
-          <Text style={styles.distance}>
-            {Math.round(distM)}m away — get closer to interact
-          </Text>
-        ) : inRange ? (
-          <Text style={styles.inRange}>Within range</Text>
-        ) : null}
 
         {/* Corridor bonus pill — tappable to see full corridor details */}
         {corridorInfo && corridorMult > 1.0 && (
@@ -174,9 +241,44 @@ export default function BasePanelSheet({
           </Pressable>
         )}
 
+        {/* Distance / GPS feedback */}
+        {physicallyClose && !gpsGoodEnough ? (
+          <Text style={styles.gpsWeak}>
+            GPS signal too weak — move to open sky to interact
+          </Text>
+        ) : distM !== null && !inRange ? (
+          <Text style={styles.distance}>
+            {Math.round(distM)}m away — get closer to interact
+          </Text>
+        ) : inRange ? (
+          <Text style={styles.inRange}>Within range</Text>
+        ) : null}
+
         {/* Points breakdown */}
         <View style={styles.pointsRow}>
-          {!isOwned ? (
+          {!isOwned && (capturedToday || isFortified) ? (
+            /* ── Enemy fortified: gray capture, highlight visit ──────────── */
+            <>
+              <View style={styles.pointsBox}>
+                <Text style={[styles.pointsVal, styles.pointsGray]}>+{totalCaptureBonus}</Text>
+                <Text style={styles.pointsLabel}>capture bonus</Text>
+                <Text style={[styles.pointsDaysNote, { color: "#666" }]}>🔒 fortified today</Text>
+              </View>
+              <View style={styles.pointsDivider} />
+              <View style={styles.pointsBox}>
+                <Text style={[styles.pointsVal, styles.pointsGray]}>+{attackerHoldPtsPerHr}</Text>
+                <Text style={styles.pointsLabel}>pts/hr if yours</Text>
+                <Text style={styles.pointsDaysNote}>+1/day held</Text>
+              </View>
+              <View style={styles.pointsDivider} />
+              <View style={styles.pointsBox}>
+                <Text style={[styles.pointsVal, { color: "#BB86FC" }]}>+10</Text>
+                <Text style={[styles.pointsLabel, { color: "#BB86FC" }]}>visit now!</Text>
+                <Text style={styles.pointsDaysNote}>then +1 pt/hr</Text>
+              </View>
+            </>
+          ) : !isOwned ? (
+            /* ── Enemy capturable ──────────────────────────────────────── */
             <>
               <View style={styles.pointsBox}>
                 <Text style={styles.pointsVal}>+{totalCaptureBonus}</Text>
@@ -185,24 +287,17 @@ export default function BasePanelSheet({
               </View>
               <View style={styles.pointsDivider} />
               <View style={styles.pointsBox}>
-                <Text style={styles.pointsVal}>+{holdingPtsPerHr}</Text>
-                <Text style={styles.pointsLabel}>pts / hr if captured</Text>
+                <Text style={styles.pointsVal}>+{attackerHoldPtsPerHr}</Text>
+                <Text style={styles.pointsLabel}>your pts/hr after</Text>
+                <Text style={styles.pointsDaysNote}>+1/day held</Text>
               </View>
-              {(capturedToday || isFortified) && (
-                <>
-                  <View style={styles.pointsDivider} />
-                  <View style={styles.pointsBox}>
-                    <Text style={styles.pointsVal}>+10</Text>
-                    <Text style={styles.pointsLabel}>pts arrival (+1/hr)</Text>
-                  </View>
-                </>
-              )}
             </>
           ) : (
+            /* ── Your base ─────────────────────────────────────────────── */
             <>
               <View style={styles.pointsBox}>
                 <Text style={[styles.pointsVal, styles.pointsGreen]}>+{holderPtsPerHr}</Text>
-                <Text style={styles.pointsLabel}>pts / hr (holding)</Text>
+                <Text style={styles.pointsLabel}>pts/hr (holding)</Text>
                 {base.consecutive_days > 0 && (
                   <Text style={styles.pointsDaysNote}>+{base.consecutive_days} from {base.consecutive_days}d held</Text>
                 )}
@@ -210,7 +305,7 @@ export default function BasePanelSheet({
               <View style={styles.pointsDivider} />
               <View style={styles.pointsBox}>
                 <Text style={[styles.pointsVal, styles.pointsGreen]}>+10</Text>
-                <Text style={styles.pointsLabel}>pts arrival (+1/hr)</Text>
+                <Text style={styles.pointsLabel}>visit (+1/hr)</Text>
               </View>
               <View style={styles.pointsDivider} />
               <View style={styles.pointsBox}>
@@ -222,13 +317,87 @@ export default function BasePanelSheet({
                 ) : (
                   <>
                     <Text style={styles.pointsVal}>+{(base.capture_bonus_pts ?? CAPTURE_BONUS_PTS) + FIRST_CAPTURE_DAILY_BONUS + (base.is_stronghold ? 20 : 0)}</Text>
-                    <Text style={styles.pointsLabel}>{base.is_stronghold ? "attacker earns (⭐+20)" : "attacker earns"}</Text>
+                    <Text style={styles.pointsLabel}>{base.is_stronghold ? "attacker earns (+20)" : "attacker earns"}</Text>
                   </>
                 )}
               </View>
             </>
           )}
         </View>
+
+        {/* Fortified explanation — shown for enemy fortified bases, before history */}
+        {!isOwned && !isNeutral && (capturedToday || isFortified) && (
+          <View style={styles.fortifiedExplainer}>
+            <Text style={styles.fortifiedExplainerTitle}>🔒 Fortified today</Text>
+            <Text style={styles.fortifiedExplainerBody}>
+              You can't capture this base today, but you can still visit to earn points. Walk within 30m and tap Visit — you'll earn +10 pts on arrival, then +1 pt/hr until someone else captures it.
+            </Text>
+            <Text style={styles.fortifiedExplainerTomorrow}>
+              Try to capture it tomorrow morning before {base.captured_by_username ?? "the holder"} fortifies again.
+            </Text>
+          </View>
+        )}
+
+        {/* Secondary actions — navigate, history, name */}
+        <View style={styles.secondaryActions}>
+          {!inRange && onNavigate && (
+            <Pressable style={[styles.secondaryBtn, styles.secondaryBtnNav]} onPress={() => { onNavigate(); onClose(); }}>
+              <Text style={[styles.secondaryBtnText, { color: "#4CAF50" }]}>🧭 Go</Text>
+            </Pressable>
+          )}
+          <Pressable
+            style={styles.secondaryBtn}
+            onPress={loadHistory}
+            disabled={historyLoading}
+          >
+            {historyLoading
+              ? <ActivityIndicator size="small" color="#888" />
+              : <Text style={styles.secondaryBtnText}>📋 History</Text>
+            }
+          </Pressable>
+          {isOwned && base.consecutive_days >= 14 && (
+            <Pressable style={styles.secondaryBtn} onPress={() => setShowNameModal(true)}>
+              <Text style={styles.secondaryBtnText}>✏️ Name This Base</Text>
+            </Pressable>
+          )}
+        </View>
+
+        {/* History expandable section */}
+        {showHistory && (
+          <View style={styles.historySection}>
+            <View style={styles.historySectionHeader}>
+              <Text style={styles.historySectionTitle}>Recent Activity</Text>
+              <Pressable onPress={() => setShowHistory(false)} hitSlop={12}>
+                <Text style={styles.historySectionClose}>✕</Text>
+              </Pressable>
+            </View>
+            {history.length === 0 ? (
+              <Text style={styles.historyEmpty}>No activity recorded yet.</Text>
+            ) : (
+              history.slice(0, 8).map((entry) => (
+                <View key={entry.id} style={styles.historyRow}>
+                  <Text style={styles.historyAction}>
+                    {entry.action === "captured"    ? "🏴 Captured"   :
+                     entry.action === "fortified"   ? "🔒 Fortified"  :
+                     entry.action === "lost"        ? "💀 Lost"        :
+                                                      "⬜ Neutralized"}
+                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.historyPlayer}>
+                      {entry.players?.username ?? "Anonymous"}
+                    </Text>
+                    <Text style={styles.historyDate}>
+                      {new Date(entry.created_at).toLocaleDateString()}
+                    </Text>
+                  </View>
+                  {entry.points > 0 && (
+                    <Text style={styles.historyPts}>+{entry.points}</Text>
+                  )}
+                </View>
+              ))
+            )}
+          </View>
+        )}
 
         {/* Actions */}
         <View style={styles.actions}>
@@ -266,7 +435,7 @@ export default function BasePanelSheet({
               {inRange && (
                 isVisiting ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Visiting — +1 pt/hr</Text>
+                    <Text style={styles.btnText}>Visiting — +1 pt/hr until captured</Text>
                   </View>
                 ) : isPremium ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
@@ -274,38 +443,35 @@ export default function BasePanelSheet({
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
-                    <Text style={styles.btnText}>Visit (+10 pts · +1 pt/hr)</Text>
+                    <Text style={styles.btnText}>Visit (+10 pts, then +1 pt/hr until captured)</Text>
                   </Pressable>
                 )
               )}
             </>
           ) : capturedToday || isFortified ? (
-            // ── Blocked enemy base — visit option + strategy hint ─────────────
+            // ── Blocked enemy base — visit first, then tomorrow tip ───────────
             <>
-              <View style={styles.capturedTodayBox}>
-                <Text style={styles.capturedTodayTitle}>Locked until midnight</Text>
-                <Text style={styles.capturedTodayBody}>
-                  {isPremium
-                    ? "You're earning +10 pts on arrival and +1 pt/hr automatically while you're within 30 m."
-                    : "Tap Visit to earn +10 pts now and +1 pt/hr while you stay within 30 m."}{"\n\n"}
-                  Their lock resets at midnight — come back first, capture it, and fortify straight away to hold it for the day.
-                </Text>
-              </View>
-              {inRange && (
-                isVisiting ? (
+              {/* Primary action: VISIT */}
+              {isVisiting ? (
+                <View style={[styles.btn, styles.btnVisiting]}>
+                  <Text style={styles.btnText}>Visiting — +1 pt/hr until captured</Text>
+                </View>
+              ) : inRange ? (
+                isPremium ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Visiting — +1 pt/hr</Text>
-                  </View>
-                ) : isPremium ? (
-                  <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Auto-visiting</Text>
+                    <Text style={styles.btnText}>Auto-visiting — +10 pts then +1 pt/hr</Text>
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
-                    <Text style={styles.btnText}>Visit (+10 pts · +1 pt/hr)</Text>
+                    <Text style={styles.btnText}>Visit (+10 pts, then +1 pt/hr until captured)</Text>
                   </Pressable>
                 )
+              ) : (
+                <View style={[styles.btn, styles.btnOwned]}>
+                  <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 30m to visit</Text>
+                </View>
               )}
+
             </>
           ) : (
             // ── Capturable (in range or out) ──────────────────────────────────
@@ -356,7 +522,7 @@ export default function BasePanelSheet({
               {base.captured_by && inRange && (
                 isVisiting ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Visiting — +1 pt/hr</Text>
+                    <Text style={styles.btnText}>Visiting — +1 pt/hr until captured</Text>
                   </View>
                 ) : isPremium ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
@@ -364,7 +530,7 @@ export default function BasePanelSheet({
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
-                    <Text style={styles.btnText}>Visit (+10 pts · +1 pt/hr)</Text>
+                    <Text style={styles.btnText}>Visit (+10 pts, then +1 pt/hr until captured)</Text>
                   </Pressable>
                 )
               )}
@@ -372,6 +538,41 @@ export default function BasePanelSheet({
           )}
         </View>
       </ScrollView>
+
+      {/* Name base modal */}
+      <Modal
+        transparent
+        animationType="fade"
+        visible={showNameModal}
+        onRequestClose={() => setShowNameModal(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setShowNameModal(false)} />
+        <View style={styles.nameModal}>
+          <Text style={styles.nameModalTitle}>Name This Base</Text>
+          <Text style={styles.nameModalSub}>
+            You've held this base for {base.consecutive_days} days. Give it a name that lasts.
+          </Text>
+          <TextInput
+            style={styles.nameInput}
+            value={nameInput}
+            onChangeText={setNameInput}
+            placeholder="e.g. The Fortress"
+            placeholderTextColor="#555"
+            maxLength={40}
+            autoFocus
+          />
+          <Pressable
+            style={[styles.nameSaveBtn, nameSaving && { opacity: 0.5 }]}
+            onPress={handleSaveName}
+            disabled={nameSaving}
+          >
+            <Text style={styles.nameSaveBtnText}>{nameSaving ? "Saving…" : "Save Name"}</Text>
+          </Pressable>
+          <Pressable onPress={() => setShowNameModal(false)} style={{ marginTop: 10 }}>
+            <Text style={styles.nameCancelText}>Cancel</Text>
+          </Pressable>
+        </View>
+      </Modal>
 
       {/* Corridor info sheet — rendered in a Modal so it overlays the full screen */}
       {corridorInfo && (
@@ -477,6 +678,7 @@ const styles = StyleSheet.create({
   pointsDivider: { width: 1, backgroundColor: "#222" },
   pointsVal: { color: "#FFD700", fontSize: 20, fontWeight: "800" },
   pointsGreen: { color: "#4CAF50" },
+  pointsGray: { color: "#555555" },
   pointsLabel: { color: "#666", fontSize: 11, marginTop: 2 },
   pointsDaysNote: { color: "#FFD700", fontSize: 10, marginTop: 2, opacity: 0.8 },
   actions: { gap: 8 },
@@ -505,6 +707,17 @@ const styles = StyleSheet.create({
   },
   capturedTodayTitle: { color: "#4CAF50", fontSize: 14, fontWeight: "700", marginBottom: 6 },
   capturedTodayBody: { color: "#888", fontSize: 13, lineHeight: 19 },
+  fortifiedExplainer: {
+    backgroundColor: "#111",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#7B8CDE33",
+    padding: 14,
+    marginBottom: 12,
+  },
+  fortifiedExplainerTitle: { color: "#7B8CDE", fontSize: 14, fontWeight: "700", marginBottom: 6 },
+  fortifiedExplainerBody: { color: "#AAA", fontSize: 13, lineHeight: 19, marginBottom: 8 },
+  fortifiedExplainerTomorrow: { color: "#888", fontSize: 12, lineHeight: 17, fontStyle: "italic" },
   btnCapture: { backgroundColor: "#4CAF50" },
   btnCapturing: { backgroundColor: "#1A3A1A", borderWidth: 1, borderColor: "#4CAF50" },
   btnFortify: { backgroundColor: "#3A4A8A" },
@@ -519,4 +732,127 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.5)",
   },
+  // Custom name
+  customName: {
+    color: "#AAAAAA",
+    fontSize: 13,
+    fontStyle: "italic",
+    marginTop: -4,
+    marginBottom: 8,
+    paddingLeft: 24,
+  },
+  ghostName: { opacity: 0.5 },
+  // Special base badges
+  badgeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 10,
+  },
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  badgeGhost: {
+    backgroundColor: "#1A1A1A",
+    borderColor: "#444444",
+  },
+  badgeLucky: {
+    backgroundColor: "#1A1500",
+    borderColor: "#FFD70066",
+  },
+  badgeKoth: {
+    backgroundColor: "#1A1200",
+    borderColor: "#FFA50066",
+  },
+  badgeBounty: {
+    backgroundColor: "#1A0A00",
+    borderColor: "#FF660066",
+  },
+  badgeIcon: { fontSize: 14 },
+  badgeText: { fontSize: 12, fontWeight: "600", color: "#CCCCCC" },
+  // Secondary action buttons (history / name)
+  secondaryActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 12,
+  },
+  secondaryBtn: {
+    flex: 1,
+    backgroundColor: "#111",
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#2A2A2A",
+  },
+  secondaryBtnNav: { borderColor: "#4CAF5044" },
+  secondaryBtnText: { color: "#AAAAAA", fontSize: 13, fontWeight: "600" },
+  // History section
+  historySection: {
+    backgroundColor: "#111",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#222",
+    padding: 14,
+    marginBottom: 12,
+  },
+  historySectionHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  historySectionTitle: { color: "#FFF", fontSize: 14, fontWeight: "700" },
+  historySectionClose: { color: "#555", fontSize: 16 },
+  historyEmpty: { color: "#555", fontSize: 13, textAlign: "center", paddingVertical: 8 },
+  historyRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: "#1A1A1A",
+  },
+  historyAction: { fontSize: 13, minWidth: 90 },
+  historyPlayer: { color: "#DDD", fontSize: 13, fontWeight: "600" },
+  historyDate: { color: "#666", fontSize: 11, marginTop: 1 },
+  historyPts: { color: "#FFD700", fontSize: 13, fontWeight: "700" },
+  // Name base modal
+  nameModal: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: "#1A1A1A",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 24,
+    paddingBottom: 40,
+  },
+  nameModalTitle: { color: "#FFF", fontSize: 20, fontWeight: "800", marginBottom: 6 },
+  nameModalSub: { color: "#888", fontSize: 13, lineHeight: 19, marginBottom: 16 },
+  nameInput: {
+    backgroundColor: "#111",
+    borderRadius: 10,
+    padding: 14,
+    color: "#FFF",
+    fontSize: 16,
+    borderWidth: 1,
+    borderColor: "#333",
+    marginBottom: 12,
+  },
+  nameSaveBtn: {
+    backgroundColor: "#4CAF50",
+    borderRadius: 12,
+    paddingVertical: 15,
+    alignItems: "center",
+  },
+  nameSaveBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  nameCancelText: { color: "#666", textAlign: "center", paddingVertical: 10, fontSize: 15 },
 });

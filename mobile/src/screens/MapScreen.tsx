@@ -4,22 +4,31 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View, Text, Pressable, Alert, FlatList, Vibration } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import Constants from "expo-constants";
 import { useGameStore } from "../store/useGameStore";
-import { basesApi, captureApi, playersApi, Base } from "../services/api";
+import { basesApi, captureApi, playersApi, Base, leaderboardApi } from "../services/api";
 import { distanceM } from "../utils/geo";
+import { bearing, arrowChar } from "../utils/bearing";
 import { useLocation } from "../hooks/useLocation";
 import { useAutoCapture } from "../hooks/useAutoCapture";
 import { usePushToken } from "../hooks/usePushToken";
+import { useSounds } from "../hooks/useSounds";
 import { supabase } from "../services/supabase";
 import BasePanelSheet from "../components/BasePanelSheet";
 import FtueOverlay from "../components/FtueOverlay";
 import TutorialModal from "../components/TutorialModal";
 import SeasonInfoSheet from "../components/SeasonInfoSheet";
+import ActivityFeed from "../components/ActivityFeed";
+import ShareCard, { ShareMoment } from "../components/ShareCard";
+import SessionSummary from "../components/SessionSummary";
+import CaptureRunPlanner from "../components/CaptureRunPlanner";
+import { useWalkTracker, WalkSession } from "../hooks/useWalkTracker";
 
 const EXPLAINER_SEEN_KEY = "terra_explainer_seen";
+const MAPBOX_TOKEN = Constants.expoConfig?.extra?.mapboxToken as string;
 
 // Mapbox only available in dev builds — lazy require so Expo Go doesn't crash
 let MapboxGL: any = null;
@@ -56,23 +65,49 @@ function daysLeftInSeason(): number {
 }
 
 export default function MapScreen() {
+  const insets = useSafeAreaInsets();
   const player = useGameStore((s) => s.player);
   const bases = useGameStore((s) => s.bases);
   const setBases = useGameStore((s) => s.setBases);
   const userLat = useGameStore((s) => s.userLat);
   const userLon = useGameStore((s) => s.userLon);
   const gpsAccuracy = useGameStore((s) => s.gpsAccuracy);
+  const heading = useGameStore((s) => s.heading);
   const setPlayer = useGameStore((s) => s.setPlayer);
   const ftueStep = useGameStore((s) => s.ftueStep);
   const setFtueStep = useGameStore((s) => s.setFtueStep);
 
   const [selectedBase, setSelectedBase] = useState<Base | null>(null);
+  const [shareMoment, setShareMoment] = useState<ShareMoment | null>(null);
   const [tutorialVisible, setTutorialVisible] = useState(false);
   const [seasonInfoVisible, setSeasonInfoVisible] = useState(false);
+  const [activityVisible, setActivityVisible] = useState(false);
+  const [lostBaseIds, setLostBaseIds] = useState<Set<string>>(new Set());
+  const prevOwnedBaseIds = useRef<Set<string>>(new Set());
+  const [playerRank, setPlayerRank] = useState(0);
   const seasonDaysLeft = daysLeftInSeason();
   const [risingVisible, setRisingVisible] = useState(false);
   const [risingBases, setRisingBases] = useState<Base[]>([]);
   const [tokenCountdown, setTokenCountdown] = useState("");
+  const [navTarget, setNavTarget] = useState<Base | null>(null);
+  const [navRoute, setNavRoute] = useState<any>(null);
+  const [navInfo, setNavInfo] = useState<{
+    distM: number;
+    walkMins: number;
+    eta: string;
+    calories: number;
+    steps: { instruction: string; distM: number; street: string }[];
+    nextStep: string;
+  } | null>(null);
+  const [walkRadiusGeoJson, setWalkRadiusGeoJson] = useState<any>(null);
+
+  // Central clear function — removes all nav/route state
+  const clearNav = useCallback(() => {
+    setNavTarget(null);
+    setNavRoute(null);
+    setNavInfo(null);
+    setCaptureRunRoute(null);
+  }, []);
   const hasFetchedBases = useRef(false);
   const latRef = useRef(userLat);
   const lonRef = useRef(userLon);
@@ -80,16 +115,27 @@ export default function MapScreen() {
   useEffect(() => { latRef.current = userLat; }, [userLat]);
   useEffect(() => { lonRef.current = userLon; }, [userLon]);
 
-  // Show explainer once on first launch
+  // Show explainer once on first launch, then start FTUE guided capture
   useEffect(() => {
     AsyncStorage.getItem(EXPLAINER_SEEN_KEY).then((val) => {
-      if (!val) router.push("/explainer");
+      if (!val) {
+        router.push("/explainer");
+      } else if (!player?.ftue_completed && ftueStep === 0) {
+        // Explainer seen but FTUE not done — start guided capture
+        setFtueStep(1);
+      }
     });
-  }, []);
+  }, [player?.ftue_completed]);
 
   useLocation(player?.city_id ?? undefined);
   const { triggerVisit, activeVisitIds } = useAutoCapture();
+  const { getSession, resetSession, recordCapture, recordFortify, trail, liveDistM } = useWalkTracker();
+  const [sessionVisible, setSessionVisible] = useState(false);
+  const [sessionData, setSessionData] = useState<WalkSession | null>(null);
+  const [plannerVisible, setPlannerVisible] = useState(false);
+  const [captureRunRoute, setCaptureRunRoute] = useState<[number, number][] | null>(null);
   usePushToken();
+  const { playCapture, playFortify, playBaseLost } = useSounds();
 
   const cityId = player?.city_id ?? "palo-alto-ca";
 
@@ -129,6 +175,37 @@ export default function MapScreen() {
     return () => clearInterval(t);
   }, [player?.is_premium]);
 
+  // Detect bases that were owned in the previous render cycle but are no longer owned.
+  // Highlights them with a red pulse for 10 seconds so the player immediately knows
+  // what was taken since their last session.
+  useEffect(() => {
+    if (!player) return;
+    const currentOwned = new Set(
+      bases
+        .filter(
+          (b) =>
+            b.captured_by === player.id ||
+            (player.team_id && b.team_id === player.team_id),
+        )
+        .map((b) => b.id),
+    );
+
+    // Only flag losses when we already had a previous snapshot (not on first load).
+    if (prevOwnedBaseIds.current.size > 0) {
+      const lost = new Set<string>();
+      for (const id of prevOwnedBaseIds.current) {
+        if (!currentOwned.has(id)) lost.add(id);
+      }
+      if (lost.size > 0) {
+        setLostBaseIds(lost);
+        playBaseLost();
+        setTimeout(() => setLostBaseIds(new Set()), 10000);
+      }
+    }
+
+    prevOwnedBaseIds.current = currentOwned;
+  }, [bases, player?.id, player?.team_id]);
+
   // Fetch bases on mount, then refresh every 30s so enemy captures update live.
   // Uses refs so the interval always reads the latest GPS coords, not the mount-time snapshot.
   useEffect(() => {
@@ -153,13 +230,51 @@ export default function MapScreen() {
       const res = await captureApi.start(base.id, userLat, userLon);
       setSelectedBase(null);
       Vibration.vibrate([0, 80, 60, 120]); // success pulse
+      playCapture();
+      recordCapture(res.points_awarded ?? 0);
       // Show post-first-capture celebration if not yet completed
       const currentStep = useGameStore.getState().ftueStep;
       if (currentStep < 4 && !useGameStore.getState().player?.ftue_completed) setFtueStep(4);
       const bonusMsg = res.points_awarded > 0
         ? `+${res.points_awarded} capture bonus!`
         : "Ownership transferred — bonus already claimed today.";
-      Alert.alert("Base Captured!", bonusMsg, [{ text: "Nice!" }]);
+      // Find nearest next capturable base for suggestion
+      const updatedBases = useGameStore.getState().bases;
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const p = useGameStore.getState().player;
+      const nextTarget = updatedBases
+        .filter(
+          (b) =>
+            b.id !== base.id &&
+            b.captured_by !== p?.id &&
+            !(p?.team_id && b.team_id === p.team_id) &&
+            b.fortified_until !== todayStr
+        )
+        .map((b) => ({ ...b, _dist: distanceM(userLat!, userLon!, b.lat, b.lon) }))
+        .sort((a, b) => a._dist - b._dist)[0];
+      const suggestion = nextTarget
+        ? `\n\nNearest target: ${nextTarget.name} — ${Math.round(nextTarget._dist)}m away`
+        : "";
+      Alert.alert("Base Captured!", bonusMsg + suggestion, [{ text: "Nice!" }]);
+      // Check for shareable moments — milestone thresholds based on all-time captures
+      const currentPlayer = useGameStore.getState().player;
+      const totalCaptures = (currentPlayer?.all_time_captures ?? 0) + 1;
+      if (totalCaptures === 1) {
+        setShareMoment({
+          type: "first_capture",
+          title: "First Territory Claimed!",
+          subtitle: "The journey begins. Walk, capture, hold.",
+          stat: `+${res.points_awarded} pts`,
+          baseName: base.name,
+        });
+      } else if (totalCaptures === 100) {
+        setShareMoment({
+          type: "milestone_captures",
+          title: "100 Captures!",
+          subtitle: "A force to be reckoned with.",
+          stat: "100 bases captured",
+        });
+      }
       // Refresh bases and player stats in parallel so HUD updates immediately
       basesApi.list(cityId, userLat, userLon)
         .then((r) => useGameStore.getState().setBases(r.bases))
@@ -183,6 +298,8 @@ export default function MapScreen() {
           : `Teammate's base secured! +${res.points_awarded} pts`
         : "Base fortified — no one can capture it today.";
       Alert.alert("Fortified!", msg, [{ text: "Done" }]);
+      playFortify();
+      recordFortify(res.points_awarded ?? 0);
       basesApi.list(cityId, userLat, userLon)
         .then((r) => useGameStore.getState().setBases(r.bases))
         .catch(() => {});
@@ -269,6 +386,208 @@ export default function MapScreen() {
     }, 0);
     return Math.round(total);
   }, [bases, player?.id, teamCorridorMap]);
+
+  // Longest consecutive_days across all bases owned by this player / their team.
+  const longestStreak = React.useMemo(() => {
+    if (!player) return 0;
+    const myBasesList = player.team_id
+      ? bases.filter((b) => b.team_id === player.team_id)
+      : bases.filter((b) => b.captured_by === player.id);
+    return myBasesList.reduce((max, b) => Math.max(max, b.consecutive_days ?? 0), 0);
+  }, [bases, player?.team_id, player?.id]);
+
+  // Fetch player rank from personal leaderboard — refresh when season_points change.
+  useEffect(() => {
+    if (!player?.id || !userLat || !userLon) return;
+    const cityId = player.city_id ?? "palo-alto-ca";
+    leaderboardApi.players(cityId, userLat, userLon, "district")
+      .then((res) => {
+        const idx = res.players.findIndex((p) => p.id === player.id);
+        setPlayerRank(idx >= 0 ? idx + 1 : 0);
+      })
+      .catch(() => {});
+  }, [player?.season_points, player?.id, userLat, userLon]);
+
+  // ── Walking navigation route ──────────────────────────────────────────
+  // Fetch Mapbox Directions API with turn-by-turn steps
+  useEffect(() => {
+    if (!navTarget || !userLat || !userLon || !MAPBOX_TOKEN) {
+      setNavRoute(null);
+      setNavInfo(null);
+      return;
+    }
+    let cancelled = false;
+    const fetchRoute = async () => {
+      try {
+        const url =
+          `https://api.mapbox.com/directions/v5/mapbox/walking/` +
+          `${userLon},${userLat};${navTarget.lon},${navTarget.lat}` +
+          `?geometries=geojson&overview=full&steps=true&access_token=${MAPBOX_TOKEN}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (cancelled) return;
+        if (data.routes && data.routes.length > 0) {
+          const route = data.routes[0];
+          const walkMins = Math.round(route.duration / 60);
+
+          // ETA
+          const eta = new Date(Date.now() + route.duration * 1000);
+          const etaStr = eta.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+          // Calories: ~0.04 cal/m walking (rough average)
+          const calories = Math.round(route.distance * 0.04);
+
+          // Turn-by-turn steps
+          const leg = route.legs[0];
+          const steps = (leg?.steps ?? [])
+            .filter((s: any) => s.maneuver?.instruction)
+            .map((s: any) => ({
+              instruction: s.maneuver.instruction,
+              distM: Math.round(s.distance),
+              street: s.name || "",
+            }));
+
+          setNavRoute({
+            type: "Feature" as const,
+            geometry: route.geometry,
+            properties: {},
+          });
+          setNavInfo({
+            distM: Math.round(route.distance),
+            walkMins,
+            eta: etaStr,
+            calories,
+            steps,
+            nextStep: steps[0]?.instruction ?? "Head toward the base",
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setNavRoute({
+            type: "Feature" as const,
+            geometry: {
+              type: "LineString",
+              coordinates: [[userLon, userLat], [navTarget.lon, navTarget.lat]],
+            },
+            properties: {},
+          });
+          const d = distanceM(userLat, userLon, navTarget.lat, navTarget.lon);
+          const walkMins = Math.round(d / 80);
+          const eta = new Date(Date.now() + walkMins * 60000);
+          setNavInfo({
+            distM: Math.round(d),
+            walkMins,
+            eta: eta.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+            calories: Math.round(d * 0.04),
+            steps: [],
+            nextStep: "Head toward the base",
+          });
+        }
+      }
+    };
+    fetchRoute();
+    return () => { cancelled = true; };
+  }, [navTarget?.id, userLat, userLon]);
+
+  // ── Walking radius isochrone — shows 5/10 min walkable area ──────────
+  useEffect(() => {
+    if (!userLat || !userLon || !MAPBOX_TOKEN) { setWalkRadiusGeoJson(null); return; }
+    let cancelled = false;
+    const fetchIsochrone = async () => {
+      try {
+        const url =
+          `https://api.mapbox.com/isochrone/v1/mapbox/walking/` +
+          `${userLon},${userLat}?contours_minutes=5,10&polygons=true` +
+          `&access_token=${MAPBOX_TOKEN}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!cancelled && data.features) {
+          setWalkRadiusGeoJson(data);
+        }
+      } catch {}
+    };
+    fetchIsochrone();
+    return () => { cancelled = true; };
+  }, [
+    // Re-fetch when player moves ~200m (round to 3dp ≈ 111m grid)
+    userLat ? Math.round(userLat * 1000) : null,
+    userLon ? Math.round(userLon * 1000) : null,
+  ]);
+
+  // Auto-navigate during FTUE — find nearest capturable base
+  useEffect(() => {
+    if (ftueStep < 1 || ftueStep > 3 || !userLat || !userLon || bases.length === 0) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const capturable = bases.filter(
+      (b) =>
+        b.captured_by !== player?.id &&
+        !(player?.team_id && b.team_id === player.team_id) &&
+        b.fortified_until !== today
+    );
+    if (capturable.length === 0) return;
+    let best: Base | null = null;
+    let bestDist = Infinity;
+    for (const b of capturable) {
+      const d = distanceM(userLat, userLon, b.lat, b.lon);
+      if (d < bestDist) { bestDist = d; best = b; }
+    }
+    if (best && best.id !== navTarget?.id) setNavTarget(best);
+  }, [ftueStep, bases, userLat, userLon]);
+
+  // Clear nav when FTUE completes
+  useEffect(() => {
+    if (ftueStep >= 4 && navTarget) clearNav();
+  }, [ftueStep]);
+
+  // Auto-arrive: clear nav + open base panel when within 30m of target
+  useEffect(() => {
+    if (!navTarget || !userLat || !userLon) return;
+    const d = distanceM(userLat, userLon, navTarget.lat, navTarget.lon);
+    if (d <= 30) {
+      setSelectedBase(navTarget);
+      clearNav();
+    }
+  }, [userLat, userLon, navTarget?.id]);
+
+  // Live bearing to nav target (for arrow display)
+  const navBearing = React.useMemo(() => {
+    if (!navTarget || !userLat || !userLon) return null;
+    const deg = bearing(userLat, userLon, navTarget.lat, navTarget.lon);
+    const d = distanceM(userLat, userLon, navTarget.lat, navTarget.lon);
+    return { deg, arrow: arrowChar(deg), distM: Math.round(d) };
+  }, [navTarget, userLat, userLon]);
+
+  const navGeoJson = React.useMemo(() => {
+    if (!navRoute) return { type: "FeatureCollection" as const, features: [] };
+    return { type: "FeatureCollection" as const, features: [navRoute] };
+  }, [navRoute]);
+
+  // GPS breadcrumb trail — player's walked path this session
+  const trailGeoJson = React.useMemo(() => {
+    if (trail.length < 2) return { type: "FeatureCollection" as const, features: [] };
+    return {
+      type: "FeatureCollection" as const,
+      features: [{
+        type: "Feature" as const,
+        geometry: { type: "LineString" as const, coordinates: trail },
+        properties: {},
+      }],
+    };
+  }, [trail]);
+
+  // Capture run planned route (separate from nav route)
+  const captureRunGeoJson = React.useMemo(() => {
+    if (!captureRunRoute || captureRunRoute.length < 2)
+      return { type: "FeatureCollection" as const, features: [] };
+    return {
+      type: "FeatureCollection" as const,
+      features: [{
+        type: "Feature" as const,
+        geometry: { type: "LineString" as const, coordinates: captureRunRoute },
+        properties: {},
+      }],
+    };
+  }, [captureRunRoute]);
 
   // Build corridor edges shared by both the line and zone GeoJSON memos.
   // Returns { lineFeatures, zoneFeatures } so we only iterate O(n²) once.
@@ -388,7 +707,10 @@ export default function MapScreen() {
     const OUTER_M = 38;
 
     const features = bases
-      .filter((b) => b.fortified_until === todayStr)
+      .filter((b) =>
+        b.fortified_until === todayStr ||
+        (b.captured_at && new Date(b.captured_at).toISOString().slice(0, 10) === todayStr)
+      )
       .map((b) => {
         const cosLat = Math.cos((b.lat * Math.PI) / 180);
         const pts: number[][] = [];
@@ -414,6 +736,17 @@ export default function MapScreen() {
 
   const hudTokens = (
     <View style={styles.hud}>
+      {playerRank > 0 && (
+        <>
+          <View style={styles.hudRow}>
+            <Text style={styles.hudLabel}>Rank</Text>
+            <Text style={[styles.hudValue, playerRank <= 3 && { color: "#FFD700" }]}>
+              #{playerRank}
+            </Text>
+          </View>
+          <View style={styles.hudDivider} />
+        </>
+      )}
       <View style={styles.hudRow}>
         <Text style={styles.hudLabel}>Tokens</Text>
         <View style={{ alignItems: "flex-end" }}>
@@ -436,6 +769,13 @@ export default function MapScreen() {
         <Text style={styles.hudValue}>{myBases}</Text>
       </View>
       <View style={styles.hudDivider} />
+      <View style={styles.hudRow}>
+        <Text style={styles.hudLabel}>Best Streak</Text>
+        <Text style={[styles.hudValue, longestStreak >= 7 && { color: "#FFD700" }]}>
+          {longestStreak}d {longestStreak >= 7 ? "⭐" : ""}
+        </Text>
+      </View>
+      <View style={styles.hudDivider} />
       <Pressable style={styles.hudRow} onPress={() => setSeasonInfoVisible(true)} hitSlop={4}>
         <Text style={[styles.hudLabel, styles.hudLabelTappable]}>Season ›</Text>
         <View style={{ alignItems: "flex-end" }}>
@@ -454,8 +794,15 @@ export default function MapScreen() {
     </Pressable>
   );
 
-  const handleOpenRising = () => {
-    // Filter from already-loaded bases in store — no network call needed
+  const activityButton = (
+    <Pressable style={styles.activityBtn} onPress={() => setActivityVisible(true)} hitSlop={8}>
+      <Text style={styles.activityBtnText}>🔔</Text>
+    </Pressable>
+  );
+
+  const [risingWalkTimes, setRisingWalkTimes] = useState<Map<string, number>>(new Map());
+
+  const handleOpenRising = async () => {
     const rising = bases
       .filter((b) =>
         b.captured_by &&
@@ -466,6 +813,24 @@ export default function MapScreen() {
       .slice(0, 10);
     setRisingBases(rising);
     setRisingVisible(true);
+
+    // Fetch walking times via Matrix API (non-blocking — UI shows immediately)
+    if (userLat && userLon && MAPBOX_TOKEN && rising.length > 0) {
+      try {
+        const coords = [`${userLon},${userLat}`, ...rising.map((b) => `${b.lon},${b.lat}`)].join(";");
+        const url = `https://api.mapbox.com/directions-matrix/v1/mapbox/walking/${coords}?sources=0&access_token=${MAPBOX_TOKEN}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data.durations && data.durations[0]) {
+          const times = new Map<string, number>();
+          rising.forEach((b, i) => {
+            const secs = data.durations[0][i + 1];
+            if (secs != null) times.set(b.id, Math.round(secs / 60));
+          });
+          setRisingWalkTimes(times);
+        }
+      } catch {}
+    }
   };
 
   const risingButton = (
@@ -475,30 +840,43 @@ export default function MapScreen() {
   );
 
   const risingSheet = risingVisible && (
-    <View style={styles.risingSheet}>
+    <View style={[styles.risingSheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
       <View style={styles.risingHeader}>
         <Text style={styles.risingTitle}>Rising Targets</Text>
         <Pressable onPress={() => setRisingVisible(false)} hitSlop={12}>
           <Text style={styles.risingClose}>✕</Text>
         </Pressable>
       </View>
-      <Text style={styles.risingSub}>Enemy-held · highest bounty first</Text>
+      <Text style={styles.risingSub}>Enemy-held · highest bounty first · walk times</Text>
       <FlatList
         data={risingBases}
         keyExtractor={(b) => b.id}
-        style={{ maxHeight: 280 }}
-        renderItem={({ item: b }) => (
-          <Pressable
-            style={styles.risingRow}
-            onPress={() => { setRisingVisible(false); setSelectedBase(b); }}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={styles.risingName}>{b.name}</Text>
-              <Text style={styles.risingMeta}>{b.type}</Text>
-            </View>
-            <Text style={styles.risingBonus}>+{b.capture_bonus_pts} pts</Text>
-          </Pressable>
-        )}
+        style={{ maxHeight: 340 }}
+        renderItem={({ item: b }) => {
+          const walkMin = risingWalkTimes.get(b.id);
+          return (
+            <Pressable
+              style={styles.risingRow}
+              onPress={() => { setRisingVisible(false); setSelectedBase(b); }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.risingName}>{b.name}</Text>
+                <Text style={styles.risingMeta}>
+                  {b.type}
+                  {walkMin != null ? ` · ${walkMin} min walk` : ""}
+                </Text>
+              </View>
+              <Text style={styles.risingBonus}>+{b.capture_bonus_pts}</Text>
+              <Pressable
+                style={styles.risingGoBtn}
+                onPress={() => { setRisingVisible(false); setNavTarget(b); }}
+                hitSlop={8}
+              >
+                <Text style={styles.risingGoBtnText}>Go</Text>
+              </Pressable>
+            </Pressable>
+          );
+        }}
         ListEmptyComponent={<Text style={styles.risingEmpty}>No enemy-held bases — you're dominating</Text>}
       />
     </View>
@@ -526,11 +904,26 @@ export default function MapScreen() {
           keyExtractor={(b) => b.id}
           contentContainerStyle={{ paddingBottom: 24 }}
           renderItem={({ item: b }) => (
-            <Pressable style={styles.baseRow} onPress={() => setSelectedBase(b)}>
-              <View style={[styles.dot, { backgroundColor: b.team_color ?? NEUTRAL_COLOR }]} />
+            <Pressable
+              style={[
+                styles.baseRow,
+                b.is_ghost && { opacity: 0.5 },
+                lostBaseIds.has(b.id) && styles.baseRowLost,
+              ]}
+              onPress={() => setSelectedBase(b)}
+            >
+              <View style={[
+                styles.dot,
+                { backgroundColor: b.is_koth ? "#FFA500" : (b.team_color ?? NEUTRAL_COLOR) },
+              ]} />
               <View style={styles.baseInfo}>
                 <Text style={styles.baseName}>
-                  {b.name}{b.is_stronghold ? " ⭐" : ""}
+                  {b.name}
+                  {b.is_stronghold ? " ⭐" : ""}
+                  {b.is_lucky      ? " ⭐" : ""}
+                  {b.is_koth       ? " 👑" : ""}
+                  {b.is_ghost      ? " 👻" : ""}
+                  {b.has_bounty    ? " 🎯" : ""}
                 </Text>
                 <Text style={styles.baseMeta}>
                   {b.team_name ?? "Neutral"} · {b.type}
@@ -553,6 +946,7 @@ export default function MapScreen() {
             onCapture={() => handleStartCapture(selectedBase)}
             onFortify={() => handleFortify(selectedBase)}
             onVisit={() => triggerVisit(selectedBase)}
+            onNavigate={() => setNavTarget(selectedBase)}
             playerLat={userLat}
             playerLon={userLon}
             gpsAccuracy={gpsAccuracy}
@@ -571,6 +965,7 @@ export default function MapScreen() {
         </View>
         {risingButton}
         {risingSheet}
+        {activityButton}
         <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
         <SeasonInfoSheet
           visible={seasonInfoVisible}
@@ -578,6 +973,8 @@ export default function MapScreen() {
           seasonPoints={player?.season_points ?? 0}
           onClose={() => setSeasonInfoVisible(false)}
         />
+        <ActivityFeed visible={activityVisible} onClose={() => setActivityVisible(false)} />
+        <ShareCard moment={shareMoment} onClose={() => setShareMoment(null)} />
       </View>
     );
   }
@@ -597,13 +994,21 @@ export default function MapScreen() {
       properties: {
         id: b.id,
         name: b.name,
-        color: b.team_color ?? NEUTRAL_COLOR,
+        // KOTH bases use gold; otherwise use team color or neutral.
+        color: b.is_koth ? "#FFA500" : (b.team_color ?? NEUTRAL_COLOR),
         is_stronghold: b.is_stronghold,
         in_corridor: corridorBaseIds.has(b.id),
         corridor_size: allTeamsCorridorMap.get(b.id)?.size ?? 0,
+        is_ghost: b.is_ghost ?? false,
+        is_lucky: b.is_lucky ?? false,
+        is_koth: b.is_koth ?? false,
+        has_bounty: b.has_bounty ?? false,
+        consecutive_days: b.consecutive_days ?? 0,
+        is_owned: (player?.team_id && b.team_id === player.team_id) || b.captured_by === player?.id,
+        is_lost: lostBaseIds.has(b.id),
       },
     })),
-  }), [bases, corridorBaseIds, allTeamsCorridorMap]);
+  }), [bases, corridorBaseIds, allTeamsCorridorMap, player?.team_id, player?.id, lostBaseIds]);
 
   return (
     <View style={styles.container}>
@@ -619,11 +1024,143 @@ export default function MapScreen() {
           animationMode="flyTo"
           animationDuration={0}
         />
-        <MapboxGL.UserLocation visible animated />
+        {/* Player location — arrow puck when navigating, normal dot otherwise */}
+        {navTarget ? (
+          <>
+            <MapboxGL.UserLocation visible={false} />
+            {userLat != null && userLon != null && (
+              <MapboxGL.MarkerView
+                id="player-puck"
+                coordinate={[userLon, userLat]}
+                anchor={{ x: 0.5, y: 0.5 }}
+              >
+                <View style={[
+                  styles.playerPuck,
+                  { transform: [{ rotate: `${heading ?? 0}deg` }] },
+                ]}>
+                  <View style={styles.playerPuckArrow} />
+                  <View style={styles.playerPuckDot} />
+                </View>
+              </MapboxGL.MarkerView>
+            )}
+          </>
+        ) : (
+          <MapboxGL.UserLocation visible animated />
+        )}
 
         {/* Corridor territory zones — 2D filled bands rendered below everything else.
             Low opacity so overlapping teams both show through (natural contested-area look).
             Band is 110m wide (55m each side), representing the walkable territory strip. */}
+        {/* GPS breadcrumb trail — player's walked path this session */}
+        {trail.length >= 2 && (
+          <MapboxGL.ShapeSource id="trail-source" shape={trailGeoJson}>
+            <MapboxGL.LineLayer
+              id="trail-glow"
+              style={{
+                lineColor: "#4CAF50",
+                lineWidth: 10,
+                lineOpacity: 0.12,
+                lineBlur: 3,
+                lineCap: "round",
+                lineJoin: "round",
+              }}
+            />
+            <MapboxGL.LineLayer
+              id="trail-line"
+              style={{
+                lineColor: "#4CAF50",
+                lineWidth: 3,
+                lineOpacity: 0.7,
+                lineCap: "round",
+                lineJoin: "round",
+              }}
+            />
+          </MapboxGL.ShapeSource>
+        )}
+
+        {/* Capture run planned route — orange dashed line */}
+        {captureRunRoute && captureRunRoute.length >= 2 && (
+          <MapboxGL.ShapeSource id="capture-run-source" shape={captureRunGeoJson}>
+            <MapboxGL.LineLayer
+              id="capture-run-glow"
+              style={{
+                lineColor: "#FF9800",
+                lineWidth: 12,
+                lineOpacity: 0.15,
+                lineBlur: 4,
+                lineCap: "round",
+              }}
+            />
+            <MapboxGL.LineLayer
+              id="capture-run-line"
+              style={{
+                lineColor: "#FF9800",
+                lineWidth: 4,
+                lineOpacity: 0.8,
+                lineDasharray: [3, 2],
+                lineCap: "round",
+              }}
+            />
+          </MapboxGL.ShapeSource>
+        )}
+
+        {/* Walking radius isochrone — 5min (inner) and 10min (outer) walkable area */}
+        {walkRadiusGeoJson && (
+          <MapboxGL.ShapeSource id="walk-radius-source" shape={walkRadiusGeoJson}>
+            <MapboxGL.FillLayer
+              id="walk-radius-fill"
+              style={{
+                fillColor: ["case",
+                  ["==", ["get", "contour"], 5], "#4CAF50",
+                  "#4CAF50",
+                ],
+                fillOpacity: ["case",
+                  ["==", ["get", "contour"], 5], 0.06,
+                  0.03,
+                ],
+              }}
+            />
+            <MapboxGL.LineLayer
+              id="walk-radius-outline"
+              style={{
+                lineColor: "#4CAF50",
+                lineWidth: 1,
+                lineOpacity: ["case",
+                  ["==", ["get", "contour"], 5], 0.3,
+                  0.15,
+                ],
+                lineDasharray: [4, 4],
+              }}
+            />
+          </MapboxGL.ShapeSource>
+        )}
+
+        {/* Walking navigation route — dashed line from player to target base */}
+        {navRoute && (
+          <MapboxGL.ShapeSource id="nav-route-source" shape={navGeoJson}>
+            <MapboxGL.LineLayer
+              id="nav-route-line"
+              style={{
+                lineColor: "#4CAF50",
+                lineWidth: 4,
+                lineOpacity: 0.8,
+                lineDasharray: [2, 3],
+                lineCap: "round",
+              }}
+            />
+            <MapboxGL.LineLayer
+              id="nav-route-glow"
+              style={{
+                lineColor: "#4CAF50",
+                lineWidth: 12,
+                lineOpacity: 0.15,
+                lineBlur: 4,
+                lineCap: "round",
+              }}
+            />
+          </MapboxGL.ShapeSource>
+        )}
+
         <MapboxGL.ShapeSource id="corridor-zones-source" shape={geoJsonCorridorZones}>
           <MapboxGL.FillLayer
             id="corridor-zones-fill"
@@ -710,21 +1247,133 @@ export default function MapScreen() {
               circleStrokeOpacity: ["case", [">=", ["get", "corridor_size"], 4], 0.8, ["==", ["get", "corridor_size"], 3], 0.7, 0.5],
             }}
           />
+          {/* Stronghold progress ring — gold stroke that brightens as base approaches Day 7.
+              Only shown for owned bases (player's team or solo capture) that are mid-streak. */}
+          <MapboxGL.CircleLayer
+            id="bases-progress-ring"
+            filter={["all",
+              ["==", ["get", "is_owned"], true],
+              [">", ["get", "consecutive_days"], 0],
+              ["<", ["get", "consecutive_days"], 7],
+            ]}
+            style={{
+              circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 3.5, 13, 12, 15, 19, 17, 24],
+              circleColor: "transparent",
+              circleOpacity: 0,
+              circleStrokeWidth: ["interpolate", ["linear"], ["zoom"], 10, 1, 14, 2, 16, 3],
+              circleStrokeColor: "#FFD700",
+              circleStrokeOpacity: ["interpolate", ["linear"],
+                ["get", "consecutive_days"],
+                1, 0.2,
+                3, 0.4,
+                5, 0.6,
+                6, 0.8,
+              ],
+            }}
+          />
           <MapboxGL.CircleLayer
             id="bases-fill"
             style={{
               circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 2, 13, 10, 15, 16, 17, 20],
               circleColor: ["get", "color"],
-              circleOpacity: 0.85,
+              // Ghost bases render at low opacity; all others at full opacity.
+              circleOpacity: ["case", ["==", ["get", "is_ghost"], true], 0.4, 0.85],
               circleStrokeWidth: ["interpolate", ["linear"], ["zoom"], 10, 0.5, 14, 1.5, 16, 2],
               circleStrokeColor: "#FFFFFF",
-              circleStrokeOpacity: 0.4,
+              circleStrokeOpacity: ["case", ["==", ["get", "is_ghost"], true], 0.15, 0.4],
+            }}
+          />
+          {/* Lucky base pulsing glow — larger, lower opacity star-yellow ring */}
+          <MapboxGL.CircleLayer
+            id="bases-lucky-glow"
+            filter={["==", ["get", "is_lucky"], true]}
+            style={{
+              circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 6, 13, 18, 15, 26, 17, 32],
+              circleColor: "#FFD700",
+              circleOpacity: 0.35,
+              circleBlur: 1,
+            }}
+          />
+          {/* Bounty base indicator — red accent ring */}
+          <MapboxGL.CircleLayer
+            id="bases-bounty-ring"
+            filter={["==", ["get", "has_bounty"], true]}
+            style={{
+              circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 5, 13, 16, 15, 24, 17, 30],
+              circleColor: "transparent",
+              circleOpacity: 0,
+              circleStrokeWidth: ["interpolate", ["linear"], ["zoom"], 10, 1, 14, 2.5, 16, 3],
+              circleStrokeColor: "#FF4444",
+              circleStrokeOpacity: 0.9,
+            }}
+          />
+          {/* Lost base alert — red pulse for bases taken since last session */}
+          <MapboxGL.CircleLayer
+            id="bases-lost-pulse"
+            filter={["==", ["get", "is_lost"], true]}
+            style={{
+              circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 8, 13, 22, 15, 30, 17, 36],
+              circleColor: "#FF0000",
+              circleOpacity: 0.3,
+              circleBlur: 1.5,
             }}
           />
         </MapboxGL.ShapeSource>
       </MapboxGL.MapView>
 
       {hudTokens}
+
+      {/* Navigation card — Google Maps style with large directional arrow */}
+      {navTarget && (
+        <View style={styles.navCard}>
+          <Pressable style={styles.navCardClose} onPress={clearNav} hitSlop={12}>
+            <Text style={styles.navCardCloseText}>✕</Text>
+          </Pressable>
+
+          {/* Top: large arrow + next instruction */}
+          <View style={styles.navCardTop}>
+            <View style={styles.navArrowCircle}>
+              <Text style={styles.navArrowText}>
+                {navBearing ? navBearing.arrow : "•"}
+              </Text>
+            </View>
+            <View style={styles.navCardTopText}>
+              <Text style={styles.navCardNextStep} numberOfLines={1}>
+                {navInfo?.nextStep ?? "Calculating route..."}
+              </Text>
+              <Text style={styles.navCardDist}>
+                {navBearing
+                  ? navBearing.distM >= 1000
+                    ? `${(navBearing.distM / 1000).toFixed(1)} km away`
+                    : `${navBearing.distM}m away`
+                  : ""}
+              </Text>
+            </View>
+          </View>
+
+          {/* Bottom: stats row */}
+          {navInfo && (
+            <View style={styles.navCardStats}>
+              <Text style={styles.navCardStat}>
+                {navInfo.walkMins} min
+              </Text>
+              <Text style={styles.navCardStatDot}>·</Text>
+              <Text style={styles.navCardStat}>
+                {navInfo.distM >= 1000
+                  ? `${(navInfo.distM / 1000).toFixed(1)} km`
+                  : `${navInfo.distM}m`}
+              </Text>
+              <Text style={styles.navCardStatDot}>·</Text>
+              <Text style={styles.navCardStat}>ETA {navInfo.eta}</Text>
+              <Text style={styles.navCardStatDot}>·</Text>
+              <Text style={styles.navCardStat}>{navInfo.calories} cal</Text>
+            </View>
+          )}
+
+          {/* Destination name */}
+          <Text style={styles.navCardDest} numberOfLines={1}>{navTarget.name}</Text>
+        </View>
+      )}
 
       {selectedBase && (
         <BasePanelSheet
@@ -733,6 +1382,7 @@ export default function MapScreen() {
           onCapture={() => handleStartCapture(selectedBase)}
           onFortify={() => handleFortify(selectedBase)}
           onVisit={() => triggerVisit(selectedBase)}
+          onNavigate={() => setNavTarget(selectedBase)}
           playerLat={userLat}
           playerLon={userLon}
           gpsAccuracy={gpsAccuracy}
@@ -744,15 +1394,78 @@ export default function MapScreen() {
           corridorInfo={allTeamsCorridorMap.get(selectedBase.id)}
         />
       )}
-      {!player?.ftue_completed && ftueStep < 5 && <FtueOverlay />}
+      {ftueStep >= 1 && ftueStep < 5 && <FtueOverlay />}
       {anonBanner}
       {tutorialButton}
+      {activityButton}
       <TutorialModal visible={tutorialVisible} onClose={() => setTutorialVisible(false)} />
       <SeasonInfoSheet
         visible={seasonInfoVisible}
         daysLeft={seasonDaysLeft}
         seasonPoints={player?.season_points ?? 0}
         onClose={() => setSeasonInfoVisible(false)}
+      />
+      <ActivityFeed visible={activityVisible} onClose={() => setActivityVisible(false)} />
+      <ShareCard moment={shareMoment} onClose={() => setShareMoment(null)} />
+      {/* Bottom buttons row */}
+      <Pressable
+        style={styles.sessionBtn}
+        onPress={() => { setSessionData(getSession()); setSessionVisible(true); }}
+        hitSlop={8}
+      >
+        <Text style={styles.sessionBtnText}>🏃</Text>
+      </Pressable>
+      <Pressable
+        style={styles.plannerBtn}
+        onPress={() => setPlannerVisible(true)}
+        hitSlop={8}
+      >
+        <Text style={styles.plannerBtnText}>🗺️</Text>
+      </Pressable>
+
+      {/* Live stats bar — always visible at bottom when walking */}
+      {liveDistM > 10 && (
+        <View style={[styles.liveStatsBar, { paddingBottom: insets.bottom > 0 ? insets.bottom : 10 }]}>
+          <View style={styles.liveStat}>
+            <Text style={styles.liveStatVal}>
+              {liveDistM >= 1000 ? `${(liveDistM / 1000).toFixed(1)} km` : `${liveDistM}m`}
+            </Text>
+            <Text style={styles.liveStatLabel}>walked</Text>
+          </View>
+          <View style={styles.liveStatDiv} />
+          <View style={styles.liveStat}>
+            <Text style={styles.liveStatVal}>{Math.round(liveDistM * 0.04)}</Text>
+            <Text style={styles.liveStatLabel}>cal</Text>
+          </View>
+          <View style={styles.liveStatDiv} />
+          <View style={styles.liveStat}>
+            <Text style={[styles.liveStatVal, { color: "#FFD700" }]}>
+              +{ptsPerHour}
+            </Text>
+            <Text style={styles.liveStatLabel}>pts/hr</Text>
+          </View>
+        </View>
+      )}
+
+      <SessionSummary
+        session={sessionData}
+        visible={sessionVisible}
+        onClose={() => setSessionVisible(false)}
+        onReset={resetSession}
+      />
+      <CaptureRunPlanner
+        visible={plannerVisible}
+        bases={bases}
+        playerLat={userLat}
+        playerLon={userLon}
+        playerId={player?.id ?? null}
+        playerTeamId={player?.team_id ?? null}
+        onClose={() => setPlannerVisible(false)}
+        onStartRun={(coords, runBases) => {
+          setCaptureRunRoute(coords);
+          // Navigate to first base in the run
+          if (runBases.length > 0) setNavTarget(runBases[0]);
+        }}
       />
     </View>
   );
@@ -785,7 +1498,7 @@ const styles = StyleSheet.create({
   hudDivider: { height: 1, backgroundColor: "#1E1E1E", marginVertical: 2 },
   tutorialBtn: {
     position: "absolute",
-    bottom: 32,
+    bottom: 52,
     left: 16,
     backgroundColor: "rgba(0,0,0,0.7)",
     borderRadius: 20,
@@ -797,11 +1510,11 @@ const styles = StyleSheet.create({
     borderColor: "#333",
   },
   tutorialBtnText: { color: "#AAAAAA", fontSize: 16, fontWeight: "700" },
-  hudCountdown: { color: "#666", fontSize: 9, marginTop: 1 },
+  hudCountdown: { color: "#666", fontSize: 11, marginTop: 1 },
   risingBtn: {
     position: "absolute",
-    bottom: 32,
-    left: 58,
+    bottom: 52,
+    right: 16,
     backgroundColor: "rgba(0,0,0,0.7)",
     borderRadius: 20,
     width: 34,
@@ -819,7 +1532,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 20,
-    paddingBottom: 40,
   },
   risingHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 },
   risingTitle: { color: "#FFF", fontSize: 18, fontWeight: "700" },
@@ -831,7 +1543,14 @@ const styles = StyleSheet.create({
   },
   risingName: { color: "#FFF", fontSize: 15, fontWeight: "600" },
   risingMeta: { color: "#666", fontSize: 12, marginTop: 2 },
-  risingBonus: { color: "#FFD700", fontSize: 16, fontWeight: "700" },
+  risingBonus: { color: "#FFD700", fontSize: 16, fontWeight: "700", marginRight: 8 },
+  risingGoBtn: {
+    backgroundColor: "#4CAF50",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  risingGoBtnText: { color: "#FFF", fontSize: 13, fontWeight: "700" },
   risingEmpty: { color: "#555", textAlign: "center", paddingVertical: 20 },
   fallbackTitle: { color: "#FFF", fontSize: 22, fontWeight: "800", paddingHorizontal: 20, marginBottom: 4 },
   fallbackSub: { color: "#666", fontSize: 13, paddingHorizontal: 20, marginBottom: 16 },
@@ -873,4 +1592,129 @@ const styles = StyleSheet.create({
   },
   anonBannerText: { color: "#AAAAAA", fontSize: 13 },
   anonBannerLink: { color: "#4CAF50", fontSize: 13, fontWeight: "600" },
+  activityBtn: {
+    position: "absolute",
+    bottom: 52,
+    left: 58,
+    backgroundColor: "rgba(0,0,0,0.7)",
+    borderRadius: 20,
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#333",
+  },
+  activityBtnText: { fontSize: 18 },
+  sessionBtn: {
+    position: "absolute",
+    bottom: 52,
+    left: 100,
+    backgroundColor: "rgba(0,0,0,0.7)",
+    borderRadius: 20,
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#333",
+  },
+  sessionBtnText: { fontSize: 18 },
+  plannerBtn: {
+    position: "absolute",
+    bottom: 52,
+    left: 142,
+    backgroundColor: "rgba(0,0,0,0.7)",
+    borderRadius: 20,
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#333",
+  },
+  plannerBtnText: { fontSize: 18 },
+  liveStatsBar: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: "rgba(0,0,0,0.88)",
+    flexDirection: "row",
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderTopWidth: 1,
+    borderTopColor: "#222",
+  },
+  liveStat: { flex: 1, alignItems: "center" },
+  liveStatVal: { color: "#FFF", fontSize: 16, fontWeight: "800" },
+  liveStatLabel: { color: "#666", fontSize: 10, marginTop: 1 },
+  liveStatDiv: { width: 1, height: 24, backgroundColor: "#333", alignSelf: "center" },
+  baseRowLost: {
+    borderLeftWidth: 3,
+    borderLeftColor: "#FF3333",
+    backgroundColor: "rgba(255,0,0,0.07)",
+  },
+  // Player location puck — directional arrow
+  playerPuck: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  playerPuckArrow: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 10,
+    borderRightWidth: 10,
+    borderBottomWidth: 20,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    borderBottomColor: "#4CAF50",
+    marginBottom: -6,
+  },
+  playerPuckDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: "#4CAF50",
+    borderWidth: 2,
+    borderColor: "#FFF",
+  },
+  navCard: {
+    position: "absolute",
+    top: 240,
+    left: 16,
+    right: 16,
+    backgroundColor: "rgba(10,10,10,0.95)",
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#4CAF5055",
+  },
+  navCardClose: { position: "absolute", top: 10, right: 12, zIndex: 1, padding: 4 },
+  navCardCloseText: { color: "#666", fontSize: 16, fontWeight: "600" },
+  navCardTop: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 10 },
+  navArrowCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "#4CAF50",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  navArrowText: { color: "#FFF", fontSize: 28, fontWeight: "800" },
+  navCardTopText: { flex: 1, paddingRight: 24 },
+  navCardNextStep: { color: "#FFF", fontSize: 15, fontWeight: "700" },
+  navCardDist: { color: "#888", fontSize: 13, marginTop: 2 },
+  navCardStats: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 4,
+    marginBottom: 6,
+  },
+  navCardStat: { color: "#AAA", fontSize: 12, fontWeight: "600" },
+  navCardStatDot: { color: "#444", fontSize: 12 },
+  navCardDest: { color: "#4CAF50", fontSize: 13, fontWeight: "700" },
 });
