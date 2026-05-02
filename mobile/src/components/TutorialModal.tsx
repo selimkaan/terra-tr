@@ -11,7 +11,7 @@ import {
   Pressable,
   StyleSheet,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as C from "../theme/colors";
 
 interface Props {
@@ -109,9 +109,10 @@ const SECTIONS: Section[] = [
 ];
 
 export default function TutorialModal({ visible, onClose }: Props) {
+  const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} animationType="slide" statusBarTranslucent>
-      <SafeAreaView style={styles.root}>
+      <View style={[styles.root, { paddingTop: insets.top }]}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>How to Play</Text>
           <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
@@ -144,7 +145,7 @@ export default function TutorialModal({ visible, onClose }: Props) {
             <Text style={styles.gotItText}>Got it — let's play</Text>
           </Pressable>
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }
