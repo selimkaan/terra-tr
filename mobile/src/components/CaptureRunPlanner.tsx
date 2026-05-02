@@ -57,6 +57,8 @@ export default function CaptureRunPlanner({
   const [selected, setSelected] = useState<Base[]>([]);
   const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);
   const [loading, setLoading] = useState(false);
+  const [optimized, setOptimized] = useState(true);  // optimize route order by default
+  const [optimizedOrder, setOptimizedOrder] = useState<Base[]>([]);
 
   // Capturable bases sorted by distance
   const capturable = React.useMemo(() => {
@@ -89,10 +91,11 @@ export default function CaptureRunPlanner({
     });
   };
 
-  // Fetch route when selection changes
+  // Fetch route — uses Optimization API when optimized=true (finds shortest walking order)
   useEffect(() => {
     if (selected.length === 0 || !playerLat || !playerLon || !MAPBOX_TOKEN) {
       setRouteInfo(null);
+      setOptimizedOrder([]);
       return;
     }
     let cancelled = false;
@@ -103,31 +106,77 @@ export default function CaptureRunPlanner({
         `${playerLon},${playerLat}`,
         ...selected.map((b) => `${b.lon},${b.lat}`),
       ].join(";");
+
       try {
-        const url =
-          `https://api.mapbox.com/directions/v5/mapbox/walking/${coords}` +
-          `?geometries=geojson&overview=full&access_token=${MAPBOX_TOKEN}`;
-        const res = await fetch(url);
-        const data = await res.json();
-        if (cancelled) return;
-        if (data.routes?.[0]) {
-          const route = data.routes[0];
-          setRouteInfo({
-            totalDistM: Math.round(route.distance),
-            totalMins: Math.round(route.duration / 60),
-            calories: Math.round(route.distance * 0.04),
-            routeCoords: route.geometry.coordinates,
-          });
+        if (optimized && selected.length >= 2) {
+          // Optimization API — finds best waypoint order
+          const url =
+            `https://api.mapbox.com/optimized-trips/v1/mapbox/walking/${coords}` +
+            `?roundtrip=false&source=first&geometries=geojson&overview=full` +
+            `&access_token=${MAPBOX_TOKEN}`;
+          const res = await fetch(url);
+          const data = await res.json();
+          if (cancelled) return;
+          if (data.code === "Ok" && data.trips?.[0]) {
+            const trip = data.trips[0];
+            // Reorder selected bases by optimized waypoint order
+            // waypoints[0] is the player position (source), rest are bases
+            const waypointOrder = data.waypoints
+              .slice(1)  // skip player position
+              .sort((a: any, b: any) => a.waypoint_index - b.waypoint_index)
+              .map((_: any, i: number) => {
+                // Find which original base maps to this optimized position
+                const wp = data.waypoints.find((w: any) => w.waypoint_index === i + 1);
+                return wp ? selected[data.waypoints.indexOf(wp) - 1] : selected[i];
+              });
+            // Simpler: just sort by the trips_index
+            const reordered = data.waypoints
+              .filter((_: any, i: number) => i > 0)
+              .sort((a: any, b: any) => a.trips_index - b.trips_index)
+              .map((wp: any) => {
+                const origIdx = data.waypoints.indexOf(wp) - 1;
+                return selected[origIdx];
+              })
+              .filter(Boolean);
+            setOptimizedOrder(reordered.length === selected.length ? reordered : selected);
+            setRouteInfo({
+              totalDistM: Math.round(trip.distance),
+              totalMins: Math.round(trip.duration / 60),
+              calories: Math.round(trip.distance * 0.04),
+              routeCoords: trip.geometry.coordinates,
+            });
+          } else {
+            // Optimization API failed — fall back to Directions API
+            throw new Error("Optimization unavailable");
+          }
+        } else {
+          // Directions API — keeps user's chosen order
+          const url =
+            `https://api.mapbox.com/directions/v5/mapbox/walking/${coords}` +
+            `?geometries=geojson&overview=full&access_token=${MAPBOX_TOKEN}`;
+          const res = await fetch(url);
+          const data = await res.json();
+          if (cancelled) return;
+          if (data.routes?.[0]) {
+            const route = data.routes[0];
+            setOptimizedOrder(selected);
+            setRouteInfo({
+              totalDistM: Math.round(route.distance),
+              totalMins: Math.round(route.duration / 60),
+              calories: Math.round(route.distance * 0.04),
+              routeCoords: route.geometry.coordinates,
+            });
+          }
         }
       } catch {
         if (!cancelled) {
-          // Fallback: straight-line estimate
           let total = 0;
           let prev = { lat: playerLat!, lon: playerLon! };
           for (const b of selected) {
             total += distanceM(prev.lat, prev.lon, b.lat, b.lon);
             prev = { lat: b.lat, lon: b.lon };
           }
+          setOptimizedOrder(selected);
           setRouteInfo({
             totalDistM: Math.round(total),
             totalMins: Math.round(total / 80),
@@ -143,7 +192,7 @@ export default function CaptureRunPlanner({
     };
     fetchRoute();
     return () => { cancelled = true; };
-  }, [selected, playerLat, playerLon]);
+  }, [selected, playerLat, playerLon, optimized]);
 
   const totalPts = selected.reduce((sum, b) => {
     const base = (b.capture_bonus_pts ?? 50) + 25 + (b.is_stronghold ? 20 : 0);
@@ -170,8 +219,20 @@ export default function CaptureRunPlanner({
       >
         <Text style={styles.title}>Plan a Capture Run</Text>
         <Text style={styles.sub}>
-          Tap up to 5 bases to plan your route. We'll calculate the best walking path.
+          Tap up to 5 bases. We'll find the shortest walking route.
         </Text>
+
+        {/* Optimize toggle */}
+        {selected.length >= 2 && (
+          <Pressable
+            style={[styles.optimizeToggle, optimized && styles.optimizeToggleActive]}
+            onPress={() => setOptimized((v) => !v)}
+          >
+            <Text style={[styles.optimizeText, optimized && styles.optimizeTextActive]}>
+              {optimized ? "Route optimized — shortest path" : "Tap to optimize route order"}
+            </Text>
+          </Pressable>
+        )}
 
         {/* Route summary */}
         {selected.length > 0 && (
@@ -208,9 +269,9 @@ export default function CaptureRunPlanner({
               </View>
             ) : null}
 
-            {/* Selected bases in order */}
+            {/* Selected bases in optimized order */}
             <View style={styles.selectedList}>
-              {selected.map((b, i) => (
+              {(optimized && optimizedOrder.length > 0 ? optimizedOrder : selected).map((b, i) => (
                 <View key={b.id} style={styles.selectedRow}>
                   <View style={styles.selectedNum}>
                     <Text style={styles.selectedNumText}>{i + 1}</Text>
@@ -228,7 +289,8 @@ export default function CaptureRunPlanner({
               disabled={startDisabled}
               onPress={() => {
                 if (routeInfo) {
-                  onStartRun(routeInfo.routeCoords as [number, number][], selected);
+                  const orderedBases = optimized && optimizedOrder.length > 0 ? optimizedOrder : selected;
+                  onStartRun(routeInfo.routeCoords as [number, number][], orderedBases);
                   onClose();
                 }
               }}
@@ -303,7 +365,23 @@ const styles = StyleSheet.create({
   closeBtn: { position: "absolute", top: 16, right: 16, zIndex: 1 },
   closeText: { color: C.TEXT_TERTIARY, fontSize: 18, fontWeight: "600" },
   title: { color: C.TEXT_PRIMARY, fontSize: 20, fontWeight: "800", marginBottom: 4 },
-  sub: { color: C.TEXT_SECONDARY, fontSize: 13, marginBottom: 16, lineHeight: 18 },
+  sub: { color: C.TEXT_SECONDARY, fontSize: 13, marginBottom: 12, lineHeight: 18 },
+  optimizeToggle: {
+    backgroundColor: C.BG_CARD,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.BORDER,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginBottom: 12,
+    alignItems: "center",
+  },
+  optimizeToggleActive: {
+    borderColor: C.BRAND_GREEN + "66",
+    backgroundColor: C.BRAND_GREEN_BG,
+  },
+  optimizeText: { color: C.TEXT_TERTIARY, fontSize: 13, fontWeight: "600" },
+  optimizeTextActive: { color: C.BRAND_GREEN },
   routeSummary: {
     backgroundColor: C.BG_CARD,
     borderRadius: 12,
