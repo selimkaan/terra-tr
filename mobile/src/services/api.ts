@@ -399,6 +399,7 @@ export interface CaptureResult {
   points_awarded: number;
   bonus_already_claimed: boolean;
   base_id: string;
+  daily_bonus?: number;
   is_lucky?: boolean;
   is_koth?: boolean;
   bounty_bonus?: number;

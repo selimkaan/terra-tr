@@ -160,15 +160,14 @@ export default function MapScreen() {
     return () => { supabase.removeChannel(channel); };
   }, [cityId]);
 
-  // Token refill countdown — tokens reset at 16:00 UTC daily
+  // Token refill countdown — tokens reset at local midnight
   useEffect(() => {
     const update = () => {
       if (player?.is_premium) { setTokenCountdown(""); return; }
       const now = new Date();
-      const next = new Date();
-      next.setUTCHours(16, 0, 0, 0);
-      if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
-      const diffMs = next.getTime() - now.getTime();
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0); // next local midnight
+      const diffMs = midnight.getTime() - now.getTime();
       const h = Math.floor(diffMs / 3_600_000);
       const m = Math.floor((diffMs % 3_600_000) / 60_000);
       setTokenCountdown(`${h}h ${m}m`);
@@ -760,8 +759,8 @@ export default function MapScreen() {
       <View style={styles.hudRow}>
         <Text style={styles.hudLabel}>Tokens</Text>
         <View style={{ alignItems: "flex-end" }}>
-          <Text style={[styles.hudValue, player?.is_premium && { color: "#FFD700" }]}>
-            {player?.is_premium ? "∞" : `${player?.capture_tokens ?? 0}/5`}
+          <Text style={styles.hudValue}>
+            {player?.is_premium ? `${player?.capture_tokens ?? 20}/20` : `${player?.capture_tokens ?? 0}/5`}
           </Text>
           {!player?.is_premium && tokenCountdown ? (
             <Text style={styles.hudCountdown}>reset in {tokenCountdown}</Text>
@@ -782,7 +781,7 @@ export default function MapScreen() {
       <View style={styles.hudRow}>
         <Text style={styles.hudLabel}>Best Streak</Text>
         <Text style={[styles.hudValue, longestStreak >= 7 && { color: "#FFD700" }]}>
-          {longestStreak}d {longestStreak >= 7 ? "⭐" : ""}
+          {longestStreak > 0 ? `${longestStreak}d${longestStreak >= 7 ? " ⭐" : ""}` : "—"}
         </Text>
       </View>
       <View style={styles.hudDivider} />
@@ -895,7 +894,7 @@ export default function MapScreen() {
     </Modal>
   );
 
-  const anonBanner = !player?.username && (
+  const anonBanner = !player?.username && ftueStep >= 5 && (
     <View style={styles.anonBanner}>
       <Text style={styles.anonBannerText}>Your progress isn't saved. </Text>
       <Pressable onPress={() => router.push("/login")}>
@@ -958,7 +957,12 @@ export default function MapScreen() {
             onClose={() => setSelectedBase(null)}
             onCapture={() => handleStartCapture(selectedBase)}
             onFortify={() => handleFortify(selectedBase)}
-            onVisit={() => triggerVisit(selectedBase)}
+            onVisit={() => {
+              if (!activeVisitIds.has(selectedBase.id)) {
+                Alert.alert("Visit Started", "+10 pts! You'll earn +3 pts/hr until this base is captured.");
+              }
+              triggerVisit(selectedBase);
+            }}
             onNavigate={() => setNavTarget(selectedBase)}
             playerLat={userLat}
             playerLon={userLon}
@@ -1415,7 +1419,12 @@ export default function MapScreen() {
           onClose={() => setSelectedBase(null)}
           onCapture={() => handleStartCapture(selectedBase)}
           onFortify={() => handleFortify(selectedBase)}
-          onVisit={() => triggerVisit(selectedBase)}
+          onVisit={() => {
+            if (!activeVisitIds.has(selectedBase.id)) {
+              Alert.alert("Visit Started", "+10 pts! You'll earn +3 pts/hr until this base is captured.");
+            }
+            triggerVisit(selectedBase);
+          }}
           onNavigate={() => setNavTarget(selectedBase)}
           playerLat={userLat}
           playerLon={userLon}

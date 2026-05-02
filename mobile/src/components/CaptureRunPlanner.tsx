@@ -145,10 +145,11 @@ export default function CaptureRunPlanner({
     return () => { cancelled = true; };
   }, [selected, playerLat, playerLon]);
 
-  const totalPts = selected.reduce(
-    (sum, b) => sum + (b.capture_bonus_pts ?? 50) + 25,
-    0
-  );
+  const totalPts = selected.reduce((sum, b) => {
+    const base = (b.capture_bonus_pts ?? 50) + 25 + (b.is_stronghold ? 20 : 0);
+    const mult = b.is_koth ? 2 : b.is_lucky ? 3 : 1;
+    return sum + base * mult + (b.bounty_bonus ?? 0);
+  }, 0);
 
   const startDisabled = loading || !routeInfo;
 

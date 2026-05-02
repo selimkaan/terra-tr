@@ -79,11 +79,11 @@ export default function FtueOverlay() {
   useEffect(() => {
     if (ftueStep < 1 || ftueStep > 3 || !nearest) return;
     if (nearest.dist <= 30) {
-      setFtueStep(3);
+      if (ftueStep !== 3) setFtueStep(3);
     } else if (nearest.dist <= 200) {
-      setFtueStep(2);
-    } else if (ftueStep === 3) {
-      setFtueStep(2); // moved away from range
+      if (ftueStep !== 2) setFtueStep(2);
+    } else {
+      if (ftueStep > 1) setFtueStep(1); // moved far away, back to initial
     }
   }, [nearest?.dist, ftueStep]);
 

@@ -42,6 +42,9 @@ export function useWalkTracker() {
   const [trail, setTrail] = useState<[number, number][]>([]);
   const trailUpdateCounter = useRef(0);
 
+  // Reactive live distance — updated alongside the ref so consumers re-render
+  const [liveDistM, setLiveDistM] = useState(0);
+
   useEffect(() => {
     if (userLat == null || userLon == null) return;
 
@@ -50,6 +53,7 @@ export function useWalkTracker() {
       const d = distanceM(prevLat.current, prevLon.current, userLat, userLon);
       if (d >= 2 && d <= 500) {
         totalDist.current += d;
+        setLiveDistM(Math.round(totalDist.current));
       }
     }
     prevLat.current = userLat;
@@ -117,10 +121,10 @@ export function useWalkTracker() {
     lastTrailLon.current = null;
     trailUpdateCounter.current = 0;
     setTrail([]);
+    setLiveDistM(0);
   }, []);
 
-  // Live stats (recalculated on each GPS update without needing getSession())
-  const liveDistM = Math.round(totalDist.current);
+  // Live duration — recalculated on demand (not reactive, only used in getSession)
   const liveDurationSecs = Math.round((Date.now() - startTime.current) / 1000);
 
   return {

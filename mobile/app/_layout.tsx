@@ -6,7 +6,6 @@ import * as Location from "expo-location";
 import { supabase } from "../src/services/supabase";
 import { useGameStore } from "../src/store/useGameStore";
 import { playersApi } from "../src/services/api";
-import { usePushNotifications } from "../src/hooks/usePushNotifications";
 
 const FALLBACK_CITY = "palo-alto-ca";
 
@@ -24,8 +23,6 @@ async function detectCityId(): Promise<string> {
 
 export default function RootLayout() {
   const setPlayer = useGameStore((s) => s.setPlayer);
-  const player = useGameStore((s) => s.player);
-  usePushNotifications(player?.id);
 
   useEffect(() => {
     const init = async () => {

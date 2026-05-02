@@ -10,7 +10,7 @@
  *
  * AUTO-VISIT (premium only):
  *   Automatically starts the visit clock when entering 30m of a visitable base.
- *   Awards +10 pts immediately on first visit, then +1 pt/hr while in range.
+ *   Awards +10 pts immediately on first visit, then +3 pts/hr passively until base changes hands.
  *
  * MANUAL CAPTURE / FORTIFY / VISIT (free players):
  *   All actions require a tap. triggerVisit(base) is called from the Visit button.
@@ -29,7 +29,7 @@ import { useGameStore } from "../store/useGameStore";
 
 const CAPTURE_RADIUS_M    = 30;
 const CAPTURE_COOLDOWN_MS = 15_000;
-const VISIT_INTERVAL_MS   = 60 * 60 * 1000; // 1 pt per hour
+const VISIT_INTERVAL_MS   = 60 * 60 * 1000; // 3 pts per hour
 
 interface VisitEntry {
   enteredAt:  number;
@@ -179,14 +179,18 @@ export function useAutoCapture(): {
           });
         } else if (now - existing.lastAward >= VISIT_INTERVAL_MS) {
           existing.lastAward = now;
-          // Pass 0,0 for lat/lon — server skips proximity on subsequent claims
-          visitApi.claim(base.id, userLat ?? 0, userLon ?? 0)
-            .then(() => {
-              playersApi.getMe().then(setPlayer).catch(() => {});
-            })
-            .catch(() => {
-              existing.lastAward = existing.lastAward - VISIT_INTERVAL_MS;
-            });
+          if (userLat != null && userLon != null) {
+            visitApi.claim(base.id, userLat, userLon)
+              .then(() => {
+                playersApi.getMe().then(setPlayer).catch(() => {});
+              })
+              .catch(() => {
+                existing.lastAward = existing.lastAward - VISIT_INTERVAL_MS;
+              });
+          } else {
+            // No GPS available — retry on next tick
+            existing.lastAward = existing.lastAward - VISIT_INTERVAL_MS;
+          }
         }
       }
     }; // end for
