@@ -172,9 +172,9 @@ const styles = StyleSheet.create({
     right: 20,
     padding: 4,
   },
-  closeTxt: { color: C.TEXT_TERTIARY, fontSize: 18 },
+  closeTxt: { color: C.TEXT_SECONDARY, fontSize: 20, fontWeight: "600" },
 
-  scroll: { padding: 20, paddingBottom: 40 },
+  scroll: { padding: 20, paddingBottom: 80 },
 
   tagline: {
     color: C.BRAND_GREEN,
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: C.BG_CARD,
     borderWidth: 1,
-    borderColor: "#222",
+    borderColor: C.BORDER,
     borderRadius: 14,
     padding: 16,
     marginBottom: 12,
