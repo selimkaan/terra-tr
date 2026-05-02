@@ -110,6 +110,7 @@ export default function MapScreen() {
     setNavRoute(null);
     setNavInfo(null);
     setCaptureRunRoute(null);
+    setNavMode3D(false);
   }, []);
   const hasFetchedBases = useRef(false);
   const latRef = useRef(userLat);
@@ -137,6 +138,7 @@ export default function MapScreen() {
   const [sessionData, setSessionData] = useState<WalkSession | null>(null);
   const [plannerVisible, setPlannerVisible] = useState(false);
   const [captureRunRoute, setCaptureRunRoute] = useState<[number, number][] | null>(null);
+  const [navMode3D, setNavMode3D] = useState(false);
   usePushToken();
   const { playCapture, playFortify, playBaseLost } = useSounds();
 
@@ -1034,12 +1036,24 @@ export default function MapScreen() {
         logoEnabled={false}
         attributionEnabled={false}
       >
-        <MapboxGL.Camera
-          centerCoordinate={[userLon ?? -122.1430, userLat ?? 37.4419]}
-          zoomLevel={14}
-          animationMode="flyTo"
-          animationDuration={0}
-        />
+        {/* Camera — 3D follow mode during navigation, normal overview otherwise */}
+        {navTarget && navMode3D ? (
+          <MapboxGL.Camera
+            followUserLocation
+            followUserMode="compass"
+            followZoomLevel={17.5}
+            followPitch={60}
+            animationMode="flyTo"
+            animationDuration={500}
+          />
+        ) : (
+          <MapboxGL.Camera
+            centerCoordinate={[userLon ?? -122.1430, userLat ?? 37.4419]}
+            zoomLevel={14}
+            animationMode="flyTo"
+            animationDuration={0}
+          />
+        )}
         {/* Player location — arrow puck when navigating, normal dot otherwise */}
         {navTarget ? (
           <>
@@ -1157,20 +1171,19 @@ export default function MapScreen() {
             <MapboxGL.LineLayer
               id="nav-route-line"
               style={{
-                lineColor: "#4CAF50",
-                lineWidth: 4,
-                lineOpacity: 0.8,
-                lineDasharray: [2, 3],
+                lineColor: C.BRAND_GREEN,
+                lineWidth: ["interpolate", ["linear"], ["zoom"], 14, 4, 17, 8],
+                lineOpacity: 0.9,
                 lineCap: "round",
               }}
             />
             <MapboxGL.LineLayer
               id="nav-route-glow"
               style={{
-                lineColor: "#4CAF50",
-                lineWidth: 12,
-                lineOpacity: 0.15,
-                lineBlur: 4,
+                lineColor: C.BRAND_GREEN,
+                lineWidth: ["interpolate", ["linear"], ["zoom"], 14, 14, 17, 24],
+                lineOpacity: 0.2,
+                lineBlur: 6,
                 lineCap: "round",
               }}
             />
@@ -1408,8 +1421,18 @@ export default function MapScreen() {
             </View>
           )}
 
-          {/* Destination name */}
-          <Text style={styles.navCardDest} numberOfLines={1}>{navTarget.name}</Text>
+          {/* Destination + 3D toggle */}
+          <View style={styles.navCardBottom}>
+            <Text style={styles.navCardDest} numberOfLines={1}>{navTarget.name}</Text>
+            <Pressable
+              style={[styles.navMode3DBtn, navMode3D && styles.navMode3DBtnActive]}
+              onPress={() => setNavMode3D((v) => !v)}
+            >
+              <Text style={[styles.navMode3DText, navMode3D && styles.navMode3DTextActive]}>
+                {navMode3D ? "3D" : "3D"}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       )}
 
@@ -1761,5 +1784,21 @@ const styles = StyleSheet.create({
   },
   navCardStat: { color: C.TEXT_SECONDARY, fontSize: 12, fontWeight: "600" },
   navCardStatDot: { color: "#444", fontSize: 12 },
-  navCardDest: { color: C.BRAND_GREEN, fontSize: 13, fontWeight: "700" },
+  navCardBottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  navCardDest: { color: C.BRAND_GREEN, fontSize: 13, fontWeight: "700", flex: 1 },
+  navMode3DBtn: {
+    backgroundColor: C.BG_CARD,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: C.BORDER,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginLeft: 10,
+  },
+  navMode3DBtnActive: {
+    backgroundColor: C.BRAND_GREEN_BG,
+    borderColor: C.BRAND_GREEN + "66",
+  },
+  navMode3DText: { color: C.TEXT_TERTIARY, fontSize: 13, fontWeight: "700" },
+  navMode3DTextActive: { color: C.BRAND_GREEN },
 });
