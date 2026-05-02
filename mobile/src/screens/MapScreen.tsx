@@ -34,8 +34,10 @@ const MAPBOX_TOKEN = Constants.expoConfig?.extra?.mapboxToken as string;
 // Mapbox only available in dev builds — lazy require so Expo Go doesn't crash
 let MapboxGL: any = null;
 try {
+  const token = Constants.expoConfig?.extra?.mapboxToken;
+  if (!token) throw new Error("No Mapbox token");
   MapboxGL = require("@rnmapbox/maps").default;
-  MapboxGL.setAccessToken(Constants.expoConfig?.extra?.mapboxToken as string);
+  MapboxGL.setAccessToken(token);
 } catch {
   // Running in Expo Go — use fallback
 }
