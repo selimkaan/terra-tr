@@ -24,7 +24,7 @@ from haversine import haversine, Unit
 
 from app.config import settings
 from app.database import get_db
-from app.auth import get_current_player
+from app.auth import get_current_player, invalidate_player_cache
 from app.city_tz import get_city_tz
 
 router = APIRouter()
@@ -191,4 +191,5 @@ def claim_visit(
     except Exception:
         pass
 
+    invalidate_player_cache(player.get("auth_id"))
     return {"points_awarded": pts, "daily_bonus": daily_bonus}

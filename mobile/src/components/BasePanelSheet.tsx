@@ -162,7 +162,7 @@ export default function BasePanelSheet({
   const attackerHoldPtsPerHr = Math.round(HOLD_PTS_BASE * 1.0 * kothPassiveMult); // no corridor for attacker yet
 
   return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+    <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom + 50, 74) }]}>
       {/* Drag handle */}
       <View style={styles.dragHandle} />
 
@@ -428,17 +428,11 @@ export default function BasePanelSheet({
                   <Text style={styles.btnText}>Fortified — cannot be captured today</Text>
                 </View>
               ) : inRange ? (
-                isPremium ? (
-                  <View style={[styles.btn, styles.btnFortifying]}>
-                    <Text style={styles.btnText}>Auto-fortifying</Text>
-                  </View>
-                ) : (
                   <Pressable style={[styles.btn, styles.btnFortify]} onPress={onFortify}>
                     <Text style={styles.btnText}>
                       {isMyCapture ? "Fortify Base (+20 pts)" : "Fortify Teammate's Base (+30 pts)"}
                     </Text>
                   </Pressable>
-                )
               ) : (
                 <View style={[styles.btn, styles.btnOwned]}>
                   <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 30m to fortify</Text>
@@ -448,10 +442,6 @@ export default function BasePanelSheet({
                 isVisiting ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
                     <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
-                  </View>
-                ) : isPremium ? (
-                  <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Auto-visiting</Text>
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
@@ -511,11 +501,7 @@ export default function BasePanelSheet({
                 </Text>
               )}
               {inRange ? (
-                isPremium ? (
-                  <View style={[styles.btn, styles.btnCapturing]}>
-                    <Text style={styles.btnText}>Auto-capturing</Text>
-                  </View>
-                ) : captureTokens === 0 ? (
+                captureTokens === 0 && !isPremium ? (
                   <View style={[styles.btn, styles.btnOwned]}>
                     <Text style={[styles.btnText, styles.btnTextMuted]}>No captures left — refills at midnight</Text>
                   </View>
@@ -533,10 +519,6 @@ export default function BasePanelSheet({
                 isVisiting ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
                     <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
-                  </View>
-                ) : isPremium ? (
-                  <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Auto-visiting</Text>
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
