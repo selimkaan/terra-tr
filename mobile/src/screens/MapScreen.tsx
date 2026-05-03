@@ -238,41 +238,38 @@ export default function MapScreen() {
       recordCapture(res.points_awarded ?? 0);
       // Show post-first-capture celebration if not yet completed
       const currentStep = useGameStore.getState().ftueStep;
-      if (currentStep < 4 && !useGameStore.getState().player?.ftue_completed) setFtueStep(4);
-      const dailyBonusMsg = res.daily_bonus > 0 ? ` (+${res.daily_bonus} daily bonus!)` : "";
-      const bonusMsg = res.points_awarded > 0
-        ? `+${res.points_awarded} capture bonus!${dailyBonusMsg}`
-        : "Ownership transferred — bonus already claimed today.";
-      // Find nearest next capturable base for suggestion
-      const updatedBases = useGameStore.getState().bases;
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const p = useGameStore.getState().player;
-      const nextTarget = updatedBases
-        .filter(
-          (b) =>
-            b.id !== base.id &&
-            b.captured_by !== p?.id &&
-            !(p?.team_id && b.team_id === p.team_id) &&
-            b.fortified_until !== todayStr
-        )
-        .map((b) => ({ ...b, _dist: distanceM(userLat!, userLon!, b.lat, b.lon) }))
-        .sort((a, b) => a._dist - b._dist)[0];
-      const suggestion = nextTarget
-        ? `\n\nNearest target: ${nextTarget.name} — ${Math.round(nextTarget._dist)}m away`
-        : "";
-      Alert.alert("Base Captured!", bonusMsg + suggestion, [{ text: "Nice!" }]);
-      // Check for shareable moments — milestone thresholds based on all-time captures
+      const isFirstCapture = currentStep < 4 && !useGameStore.getState().player?.ftue_completed;
+      if (isFirstCapture) {
+        // First capture — skip the Alert, the FTUE celebration overlay handles it
+        setFtueStep(4);
+      } else {
+        // Normal capture — show alert with next target suggestion
+        const dailyBonusMsg = (res.daily_bonus ?? 0) > 0 ? ` (+${res.daily_bonus} daily bonus!)` : "";
+        const bonusMsg = res.points_awarded > 0
+          ? `+${res.points_awarded} capture bonus!${dailyBonusMsg}`
+          : "Ownership transferred — bonus already claimed today.";
+        const updatedBases = useGameStore.getState().bases;
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const p = useGameStore.getState().player;
+        const nextTarget = updatedBases
+          .filter(
+            (b) =>
+              b.id !== base.id &&
+              b.captured_by !== p?.id &&
+              !(p?.team_id && b.team_id === p.team_id) &&
+              b.fortified_until !== todayStr
+          )
+          .map((b) => ({ ...b, _dist: distanceM(userLat!, userLon!, b.lat, b.lon) }))
+          .sort((a, b) => a._dist - b._dist)[0];
+        const suggestion = nextTarget
+          ? `\n\nNearest target: ${nextTarget.name} — ${Math.round(nextTarget._dist)}m away`
+          : "";
+        Alert.alert("Base Captured!", bonusMsg + suggestion, [{ text: "Nice!" }]);
+      }
+      // Check for shareable moments — only for non-first captures (first capture uses FTUE overlay)
       const currentPlayer = useGameStore.getState().player;
       const totalCaptures = (currentPlayer?.all_time_captures ?? 0) + 1;
-      if (totalCaptures === 1) {
-        setShareMoment({
-          type: "first_capture",
-          title: "First Territory Claimed!",
-          subtitle: "The journey begins. Walk, capture, hold.",
-          stat: `+${res.points_awarded} pts`,
-          baseName: base.name,
-        });
-      } else if (totalCaptures === 100) {
+      if (totalCaptures === 100) {
         setShareMoment({
           type: "milestone_captures",
           title: "100 Captures!",
@@ -1374,8 +1371,8 @@ export default function MapScreen() {
 
       {hudTokens}
 
-      {/* Navigation card — Google Maps style with large directional arrow */}
-      {navTarget && (
+      {/* Navigation card — hidden during FTUE (guide banner handles it) */}
+      {navTarget && ftueStep >= 5 && (
         <View style={styles.navCard}>
           <Pressable style={styles.navCardClose} onPress={clearNav} hitSlop={12}>
             <Text style={styles.navCardCloseText}>✕</Text>
