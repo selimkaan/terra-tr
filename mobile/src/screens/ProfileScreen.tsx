@@ -125,24 +125,19 @@ export default function ProfileScreen() {
     }
   };
 
-  useEffect(() => { loadFriends(); }, []);
-
+  // Fetch all profile data in parallel — single round of concurrent requests
   useEffect(() => {
     if (!player?.id) return;
+    loadFriends();
     setTitlesLoading(true);
-    titlesApi.available()
-      .then((res) => { setTitles(res.titles); setCurrentTitle(res.current_title); })
-      .catch(() => {})
-      .finally(() => setTitlesLoading(false));
-  }, [player?.id]);
-
-  useEffect(() => {
-    if (!player?.id) return;
     setAwardsLoading(true);
-    awardsApi.history()
-      .then((res) => setAwards(res.awards))
-      .catch(() => {})
-      .finally(() => setAwardsLoading(false));
+    Promise.all([
+      titlesApi.available().catch(() => null),
+      awardsApi.history().catch(() => null),
+    ]).then(([titlesRes, awardsRes]) => {
+      if (titlesRes) { setTitles(titlesRes.titles); setCurrentTitle(titlesRes.current_title); }
+      if (awardsRes) { setAwards(awardsRes.awards); }
+    }).finally(() => { setTitlesLoading(false); setAwardsLoading(false); });
   }, [player?.id]);
 
   const handleAddFriend = async () => {
@@ -262,13 +257,14 @@ export default function ProfileScreen() {
     const now = Date.now();
     if (_statsCache && _statsCache.playerId === player.id && now - _statsCache.at < STATS_TTL_MS) {
       setStats(_statsCache.data);
+      setLoading(false);
       return;
     }
     setLoading(true);
     playersApi.getStats(player.id).then((s) => {
       _statsCache = { playerId: player.id, data: s, at: Date.now() };
       setStats(s);
-    }).finally(() => setLoading(false));
+    }).catch(() => {}).finally(() => setLoading(false));
   }, [player?.id]);
 
   const handleActivatePremium = async () => {
