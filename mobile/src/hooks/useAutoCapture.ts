@@ -198,9 +198,87 @@ export function useAutoCapture(): {
     }; // end tick
 
     tick(); // run immediately on mount
-    const id = setInterval(tick, 10_000);
+    const id = setInterval(tick, 10_000); // fallback timer for visit ticking
     return () => clearInterval(id);
   }, []);
+
+  // Run tick immediately on every GPS update — no 10s wait for auto-actions
+  useEffect(() => {
+    if (userLat == null || userLon == null) return;
+    // Update refs first so tick reads fresh values
+    latRef.current = userLat;
+    lonRef.current = userLon;
+    // Small delay to let bases ref also update
+    const t = setTimeout(() => {
+      const p = playerRef.current;
+      if (p?.is_premium && p?.ftue_completed) {
+        // Re-run the full tick for premium auto-actions
+        const allBases = basesRef.current;
+        const now = Date.now();
+        const d = new Date();
+        const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const hour = d.getHours();
+        const inCaptureWindow = hour >= 8 && hour < 20;
+
+        for (const base of allBases) {
+          const dist = distanceM(userLat, userLon, base.lat, base.lon);
+          if (dist > CAPTURE_RADIUS_M) continue;
+
+          const isCapturable = (
+            inCaptureWindow &&
+            base.captured_by !== p.id &&
+            !(p.team_id && base.team_id === p.team_id) &&
+            base.fortified_until !== today
+          );
+
+          // Auto-capture
+          if (isCapturable) {
+            const lastTry = lastCapAttempt.current.get(base.id) ?? 0;
+            if (now - lastTry > CAPTURE_COOLDOWN_MS) {
+              lastCapAttempt.current.set(base.id, now);
+              captureApi.start(base.id, userLat, userLon)
+                .then((res) => {
+                  Vibration.vibrate([0, 80, 60, 120]);
+                  Alert.alert(`${base.name} captured!`, `+${res.points_awarded} pts`, [{ text: "Nice!" }]);
+                  playersApi.getMe().then(setPlayer).catch(() => {});
+                  basesApi.list(p.city_id, userLat, userLon)
+                    .then((r) => useGameStore.getState().setBases(r.bases))
+                    .catch(() => {});
+                })
+                .catch(() => {});
+            }
+          }
+
+          // Auto-fortify
+          const isFortifiable = (
+            base.captured_by != null &&
+            (base.captured_by === p.id || (p.team_id != null && base.team_id === p.team_id)) &&
+            base.fortified_until !== today
+          );
+          if (isFortifiable) {
+            const lastTry = lastFortifyAttempt.current.get(base.id) ?? 0;
+            if (now - lastTry > CAPTURE_COOLDOWN_MS) {
+              lastFortifyAttempt.current.set(base.id, now);
+              captureApi.fortify(base.id, userLat, userLon)
+                .then(() => {
+                  basesApi.list(p.city_id, userLat, userLon)
+                    .then((r) => useGameStore.getState().setBases(r.bases))
+                    .catch(() => {});
+                })
+                .catch(() => {});
+            }
+          }
+
+          // Auto-visit
+          const isVisitable = base.captured_by != null && !isCapturable;
+          if (isVisitable) {
+            startVisit(base);
+          }
+        }
+      }
+    }, 100);
+    return () => clearTimeout(t);
+  }, [userLat, userLon]);
 
   return { triggerVisit, activeVisitIds };
 }
