@@ -10,7 +10,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import Constants from "expo-constants";
 import { useGameStore } from "../store/useGameStore";
-import { basesApi, captureApi, playersApi, Base, leaderboardApi } from "../services/api";
+import { basesApi, captureApi, playersApi, Base, leaderboardApi, notificationsApi } from "../services/api";
 import { distanceM } from "../utils/geo";
 import { bearing, arrowChar } from "../utils/bearing";
 import { useLocation } from "../hooks/useLocation";
@@ -139,6 +139,7 @@ export default function MapScreen() {
   const [plannerVisible, setPlannerVisible] = useState(false);
   const [captureRunRoute, setCaptureRunRoute] = useState<[number, number][] | null>(null);
   const [navMode3D, setNavMode3D] = useState(false);
+  const [unreadBadge, setUnreadBadge] = useState(0);
   usePushToken();
   const { playCapture, playFortify, playBaseLost } = useSounds();
 
@@ -178,6 +179,19 @@ export default function MapScreen() {
     const t = setInterval(update, 60_000);
     return () => clearInterval(t);
   }, [player?.is_premium]);
+
+  // Poll unread notification count every 30s
+  useEffect(() => {
+    if (!player?.id) return;
+    const check = () => {
+      notificationsApi.unreadCount()
+        .then((r) => setUnreadBadge(r.count))
+        .catch(() => {});
+    };
+    check();
+    const t = setInterval(check, 30_000);
+    return () => clearInterval(t);
+  }, [player?.id]);
 
   // Detect bases that were owned in the previous render cycle but are no longer owned.
   // Highlights them with a red pulse for 10 seconds so the player immediately knows
@@ -803,8 +817,13 @@ export default function MapScreen() {
   );
 
   const activityButton = (
-    <Pressable style={styles.activityBtn} onPress={() => setActivityVisible(true)} hitSlop={8}>
+    <Pressable style={styles.activityBtn} onPress={() => { setActivityVisible(true); setUnreadBadge(0); }} hitSlop={8}>
       <Text style={styles.activityBtnText}>🔔</Text>
+      {unreadBadge > 0 && (
+        <View style={styles.unreadBadge}>
+          <Text style={styles.unreadBadgeText}>{unreadBadge > 9 ? "9+" : unreadBadge}</Text>
+        </View>
+      )}
     </Pressable>
   );
 
@@ -1669,6 +1688,19 @@ const styles = StyleSheet.create({
     borderColor: C.BORDER,
   },
   activityBtnText: { fontSize: 18 },
+  unreadBadge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    backgroundColor: C.RED,
+    borderRadius: 10,
+    minWidth: 18,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  unreadBadgeText: { color: "#FFF", fontSize: 10, fontWeight: "800" },
   sessionBtn: {
     position: "absolute",
     bottom: 52,

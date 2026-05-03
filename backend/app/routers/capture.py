@@ -130,9 +130,46 @@ def _insert_base_lost_notification(db, prev_owner_id: str, base_name: str, attac
         db.table("notifications").insert({
             "player_id": prev_owner_id,
             "type":      "base_lost",
+            "title":     "Base Lost!",
+            "body":      f"{base_name} was captured by {attacker_username}. Take it back!",
             "data":      {"base_name": base_name, "attacker_username": attacker_username},
             "read":      False,
         }).execute()
+    except Exception:
+        pass
+
+
+def _insert_capture_notification(db, player_id: str, base_name: str, points: int) -> None:
+    """Insert a 'base_captured' notification for the attacker."""
+    try:
+        db.table("notifications").insert({
+            "player_id": player_id,
+            "type":      "base_captured",
+            "title":     "Base Captured!",
+            "body":      f"You captured {base_name} and earned +{points} pts.",
+            "data":      {"base_name": base_name, "points": points},
+            "read":      False,
+        }).execute()
+    except Exception:
+        pass
+
+
+def _insert_team_fortify_notification(db, team_id: str, fortifier_id: str, fortifier_name: str, base_name: str) -> None:
+    """Notify teammates when someone fortifies a team base."""
+    try:
+        from app.database import get_db
+        teammates = db.table("players").select("id").eq(
+            "team_id", team_id
+        ).neq("id", fortifier_id).execute()
+        for t in (teammates.data or []):
+            db.table("notifications").insert({
+                "player_id": t["id"],
+                "type":      "general",
+                "title":     "Teammate Fortified!",
+                "body":      f"{fortifier_name} fortified {base_name}.",
+                "data":      {"base_name": base_name, "fortifier": fortifier_name},
+                "read":      False,
+            }).execute()
     except Exception:
         pass
 
@@ -147,6 +184,8 @@ def _maybe_insert_revenge_notification(db, attacker_id: str, base_id: str, base_
             db.table("notifications").insert({
                 "player_id": attacker_id,
                 "type":      "revenge",
+                "title":     "Revenge!",
+                "body":      f"You recaptured {base_name}. Sweet justice.",
                 "data":      {"base_name": base_name},
                 "read":      False,
             }).execute()
@@ -248,6 +287,15 @@ def start_capture(
         base_name=base_name,
     )
 
+    # Notification for the attacker — confirm the capture
+    background_tasks.add_task(
+        _insert_capture_notification,
+        db=db,
+        player_id=player["id"],
+        base_name=base_name,
+        points=data.get("points_awarded", 0),
+    )
+
     return {
         "outcome":               data["outcome"],
         "points_awarded":        data["points_awarded"],
@@ -275,6 +323,7 @@ class FortifyRequest(BaseModel):
 @router.post("/fortify")
 def fortify_base(
     body: FortifyRequest,
+    background_tasks: BackgroundTasks,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
 ):
@@ -301,4 +350,16 @@ def fortify_base(
     invalidate_player_cache(player["auth_id"])
     invalidate_leaderboard_cache(player["city_id"])
     invalidate_bases_cache(player["city_id"])
+
+    # Notify teammates when someone fortifies a team base
+    if player.get("team_id"):
+        background_tasks.add_task(
+            _insert_team_fortify_notification,
+            db=db,
+            team_id=player["team_id"],
+            fortifier_id=player["id"],
+            fortifier_name=player.get("username", "A teammate"),
+            base_name=data.get("base_id", body.base_id),
+        )
+
     return data
