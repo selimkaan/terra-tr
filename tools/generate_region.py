@@ -166,7 +166,7 @@ TYPE_PRIORITY = {
 }
 
 MIN_SPACING_M = 200
-MAX_BASES_PER_CELL = 60
+MAX_BASES_PER_CELL = 500
 
 
 def query_overpass(south: float, west: float, north: float, east: float) -> list:
