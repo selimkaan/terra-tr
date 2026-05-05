@@ -164,14 +164,16 @@ export const friendsApi = {
 
 // ── Base history / special bases ─────────────────────────────────────────────
 export const basesApi = {
-  list: (cityId: string, lat: number, lon: number, radiusM = 5000) =>
+  list: (cityId: string | null, lat: number, lon: number, radiusM = 5000) =>
     request<{ bases: Base[] }>("GET", "/v1/bases", undefined, {
-      city_id: cityId, lat, lon, radius_m: radiusM,
+      lat, lon, radius_m: radiusM, ...(cityId ? { city_id: cityId } : {}),
     }),
-  rising: (cityId: string, lat: number, lon: number) =>
+  rising: (cityId: string | null, lat: number, lon: number) =>
     request<{ bases: Base[] }>("GET", "/v1/bases/rising", undefined, {
-      city_id: cityId, lat, lon,
+      lat, lon, ...(cityId ? { city_id: cityId } : {}),
     }),
+  owned: () =>
+    request<{ bases: any[] }>("GET", "/v1/bases/owned"),
   get: (baseId: string) => request<Base>("GET", `/v1/bases/${baseId}`),
   history: (baseId: string) =>
     request<{ history: BaseHistoryEntry[] }>("GET", `/v1/bases/${baseId}/history`),
@@ -181,6 +183,8 @@ export const basesApi = {
     request<{ bases: KothBase[] }>("GET", "/v1/bases/koth", undefined, { city_id: cityId }),
   setName: (baseId: string, customName: string) =>
     request<{ status: string }>("POST", `/v1/bases/${baseId}/name`, { custom_name: customName }),
+  flag: (baseId: string, reason: string, comment?: string) =>
+    request<{ status: string; flag_count: number }>("POST", `/v1/bases/${baseId}/flag`, { reason, comment }),
 };
 
 // ── Notifications ─────────────────────────────────────────────────────────────

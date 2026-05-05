@@ -251,7 +251,7 @@ def start_capture(
         status = _ERROR_CODE_TO_HTTP.get(data.get("code", ""), 400)
         raise HTTPException(status_code=status, detail=data["error"])
 
-    invalidate_all(player["city_id"], player["auth_id"])
+    invalidate_all(player.get("city_id"), player["auth_id"])
 
     prev_owner_id = data.get("prev_owner_id")
     base_name = data.get("base_name", "A base")
@@ -360,7 +360,7 @@ def fortify_base(
         status = _ERROR_CODE_TO_HTTP.get(data.get("code", ""), 400)
         raise HTTPException(status_code=status, detail=data["error"])
 
-    invalidate_all(player["city_id"], player["auth_id"])
+    invalidate_all(player.get("city_id"), player["auth_id"])
 
     # Notify teammates when someone fortifies a team base
     if player.get("team_id"):

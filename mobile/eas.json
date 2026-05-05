@@ -1,6 +1,7 @@
 {
   "cli": {
-    "version": ">= 18.0.0"
+    "version": ">= 18.0.0",
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -53,9 +54,8 @@
   "submit": {
     "production": {
       "ios": {
-        "appleId": "FILL_IN_APPLE_ID",
-        "ascAppId": "FILL_IN_APP_STORE_CONNECT_APP_ID",
-        "appleTeamId": "FILL_IN_APPLE_TEAM_ID"
+        "appleId": "ahmetutkuakbiyik@gmail.com",
+        "appleTeamId": "THTNW5ZR28"
       },
       "android": {
         "serviceAccountKeyPath": "./google-services-key.json",

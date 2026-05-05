@@ -372,6 +372,25 @@ export default function BasePanelSheet({
               <Text style={styles.secondaryBtnText}>✏️ Name This Base</Text>
             </Pressable>
           )}
+          {!isOwned && (
+            <Pressable
+              style={styles.secondaryBtn}
+              onPress={() => {
+                Alert.alert(
+                  "Flag this base?",
+                  "Report if this location is inaccessible, private, unsafe, or incorrectly placed.",
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Inaccessible", onPress: () => basesApi.flag(base.id, "inaccessible").catch(() => {}) },
+                    { text: "Private Property", onPress: () => basesApi.flag(base.id, "private").catch(() => {}) },
+                    { text: "Unsafe", style: "destructive", onPress: () => basesApi.flag(base.id, "unsafe").catch(() => {}) },
+                  ],
+                );
+              }}
+            >
+              <Text style={styles.secondaryBtnText}>🚩 Flag</Text>
+            </Pressable>
+          )}
         </View>
 
         {/* History expandable section */}

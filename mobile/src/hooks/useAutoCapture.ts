@@ -143,7 +143,7 @@ export function useAutoCapture(): {
                 : "Ownership transferred — bonus already claimed today.";
               Alert.alert(`${base.name} captured!`, msg, [{ text: "Nice!" }]);
               playersApi.getMe().then(setPlayer).catch(() => {});
-              basesApi.list(p.city_id, userLat, userLon)
+              basesApi.list(p.city_id ?? null, userLat, userLon)
                 .then((r) => useGameStore.getState().setBases(r.bases))
                 .catch(() => {});
             })
@@ -158,7 +158,7 @@ export function useAutoCapture(): {
           lastFortifyAttempt.current.set(base.id, now);
           captureApi.fortify(base.id, userLat, userLon)
             .then(() => {
-              basesApi.list(p.city_id, userLat, userLon)
+              basesApi.list(p.city_id ?? null, userLat, userLon)
                 .then((r) => useGameStore.getState().setBases(r.bases))
                 .catch(() => {});
             })
@@ -247,7 +247,7 @@ export function useAutoCapture(): {
                   Vibration.vibrate([0, 80, 60, 120]);
                   Alert.alert(`${base.name} captured!`, `+${res.points_awarded} pts`, [{ text: "Nice!" }]);
                   playersApi.getMe().then(setPlayer).catch(() => {});
-                  basesApi.list(p.city_id, userLat, userLon)
+                  basesApi.list(p.city_id ?? null, userLat, userLon)
                     .then((r) => useGameStore.getState().setBases(r.bases))
                     .catch(() => {});
                 })
@@ -261,7 +261,7 @@ export function useAutoCapture(): {
               lastFortifyAttempt.current.set(base.id, now);
               captureApi.fortify(base.id, userLat, userLon)
                 .then(() => {
-                  basesApi.list(p.city_id, userLat, userLon)
+                  basesApi.list(p.city_id ?? null, userLat, userLon)
                     .then((r) => useGameStore.getState().setBases(r.bases))
                     .catch(() => {});
                 })

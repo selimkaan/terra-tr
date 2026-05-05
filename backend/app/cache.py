@@ -54,7 +54,7 @@ class BoundedTTLCache:
         return self.get(key) is not None
 
 
-def invalidate_all(city_id: str, auth_id: str | None = None) -> None:
+def invalidate_all(city_id: str | None, auth_id: str | None = None) -> None:
     """Invalidate player, bases, and leaderboard caches in one call.
 
     Call this after any mutation that affects points, ownership, or player state.
@@ -69,4 +69,9 @@ def invalidate_all(city_id: str, auth_id: str | None = None) -> None:
     if auth_id:
         invalidate_player_cache(auth_id)
     invalidate_bases_cache(city_id)
-    invalidate_leaderboard_cache(city_id)
+    if city_id:
+        invalidate_leaderboard_cache(city_id)
+    else:
+        # Global player — clear all leaderboard caches
+        from app.routers.leaderboard import _LEADERBOARD_CACHE
+        _LEADERBOARD_CACHE.clear()

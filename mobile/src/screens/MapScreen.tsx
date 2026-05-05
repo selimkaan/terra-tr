@@ -143,7 +143,7 @@ export default function MapScreen() {
   usePushToken();
   const { playCapture, playFortify, playBaseLost } = useSounds();
 
-  const cityId = player?.city_id ?? "palo-alto-ca";
+  const cityId = player?.city_id ?? null;
 
   // Real-time base ownership updates — refreshes map when any capture/fortify happens
   useEffect(() => {
@@ -152,8 +152,9 @@ export default function MapScreen() {
       .on("postgres_changes", { event: "*", schema: "public", table: "base_ownership" }, () => {
         if (realtimeDebounce.current) clearTimeout(realtimeDebounce.current);
         realtimeDebounce.current = setTimeout(() => {
-          const lat = latRef.current ?? 37.4419;
-          const lon = lonRef.current ?? -122.1430;
+          const lat = latRef.current;
+          const lon = lonRef.current;
+          if (lat == null || lon == null) return;
           basesApi.list(cityId, lat, lon)
             .then((r) => useGameStore.getState().setBases(r.bases))
             .catch(() => {});
@@ -228,8 +229,9 @@ export default function MapScreen() {
   // Uses refs so the interval always reads the latest GPS coords, not the mount-time snapshot.
   useEffect(() => {
     const fetchBases = () => {
-      const lat = latRef.current ?? 37.4419;
-      const lon = lonRef.current ?? -122.1430;
+      const lat = latRef.current;
+      const lon = lonRef.current;
+      if (lat == null || lon == null) return; // wait for GPS fix
       basesApi.list(cityId, lat, lon).then((res) => setBases(res.bases)).catch((err) => {
         if (__DEV__) console.error("[MapScreen] bases fetch failed:", err?.message ?? err);
       });
@@ -412,9 +414,8 @@ export default function MapScreen() {
 
   // Fetch player rank from personal leaderboard — refresh when season_points change.
   useEffect(() => {
-    if (!player?.id || !userLat || !userLon) return;
-    const cityId = player.city_id ?? "palo-alto-ca";
-    leaderboardApi.players(cityId, userLat, userLon, "district")
+    if (!player?.id || !userLat || !userLon || !player.city_id) return;
+    leaderboardApi.players(player.city_id, userLat, userLon, "district")
       .then((res) => {
         const idx = res.players.findIndex((p) => p.id === player.id);
         setPlayerRank(idx >= 0 ? idx + 1 : 0);
