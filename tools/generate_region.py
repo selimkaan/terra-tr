@@ -128,21 +128,21 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
-OSM_QUERY_TEMPLATE = """
-[out:json][timeout:30];
-(
-  way["leisure"="park"]{bbox};
-  way["leisure"="garden"]{bbox};
-  way["leisure"="pitch"]["name"]{bbox};
-  way["highway"="pedestrian"]["name"]{bbox};
-  way["highway"="footway"]["name"]{bbox};
-  way["highway"="path"]["name"]{bbox};
-  way["amenity"="marketplace"]{bbox};
-  relation["leisure"="park"]["name"]{bbox};
-  relation["leisure"="garden"]["name"]{bbox};
-);
-out center;
-"""
+OSM_QUERY_TEMPLATE = (
+    '[out:json][timeout:60];'
+    '('
+    'way["leisure"="park"]({south},{west},{north},{east});'
+    'way["leisure"="garden"]({south},{west},{north},{east});'
+    'way["leisure"="pitch"]["name"]({south},{west},{north},{east});'
+    'way["highway"="pedestrian"]["name"]({south},{west},{north},{east});'
+    'way["highway"="footway"]["name"]({south},{west},{north},{east});'
+    'way["highway"="path"]["name"]({south},{west},{north},{east});'
+    'way["amenity"="marketplace"]({south},{west},{north},{east});'
+    'relation["leisure"="park"]["name"]({south},{west},{north},{east});'
+    'relation["leisure"="garden"]["name"]({south},{west},{north},{east});'
+    ');'
+    'out center;'
+)
 
 TYPE_MAP = {
     "park": "park",
@@ -171,15 +171,19 @@ MAX_BASES_PER_CELL = 60
 
 def query_overpass(south: float, west: float, north: float, east: float) -> list:
     """Query Overpass API for candidate base features within bounding box."""
-    bbox = f"({south},{west},{north},{east})"
-    query = OSM_QUERY_TEMPLATE.replace("{bbox}", bbox)
+    query = OSM_QUERY_TEMPLATE.format(south=south, west=west, north=north, east=east)
 
     t0 = time.time()
-    resp = requests.post(OVERPASS_URL, data={"data": query}, timeout=60)
+    resp = requests.get(
+        OVERPASS_URL,
+        params={"data": query},
+        headers={"Accept": "*/*", "User-Agent": "Terra/1.0"},
+        timeout=90,
+    )
     elapsed_ms = int((time.time() - t0) * 1000)
 
     if resp.status_code != 200:
-        print(f"  Overpass API error: {resp.status_code}", file=sys.stderr)
+        print(f"  Overpass API error: {resp.status_code} — {resp.text[:200]}", file=sys.stderr)
         return []
 
     data = resp.json()
