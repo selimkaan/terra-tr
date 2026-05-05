@@ -29,20 +29,17 @@ Fortify rules:
 
 from datetime import datetime, timezone
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel
-from haversine import haversine, Unit
-
+from pydantic import BaseModel, model_validator
 import httpx
 
 from app.config import settings
 from app.database import get_db
-from app.auth import get_current_player, invalidate_player_cache
-from app.routers.leaderboard import invalidate_leaderboard_cache
-from app.routers.bases import invalidate_bases_cache
+from app.auth import get_current_player
+from app.cache import invalidate_all
+from app.rate_limit import rate_limit
 from app.city_tz import get_city_tz
-
-# Speed above which we consider GPS spoofing (km/h → m/s)
-MAX_SPEED_MS = 25_000 / 3600  # 25 km/h = 6.94 m/s
+from app.speed_gate import check_speed_gate
+from app.validation import validate_lat_lon
 
 router = APIRouter()
 
@@ -84,12 +81,19 @@ class StartCaptureRequest(BaseModel):
     lat: float
     lon: float
 
+    @model_validator(mode="before")
+    @classmethod
+    def check_coords(cls, values):
+        validate_lat_lon(values.get("lat", 0), values.get("lon", 0))
+        return values
+
 
 def _send_base_captured_notification(
     base_name: str,
     attacker_username,
     prev_owner_id,
     prev_team_id,
+    is_koth: bool = False,
 ) -> None:
     """Fire-and-forget push notification — runs in a background thread."""
     try:
@@ -100,12 +104,21 @@ def _send_base_captured_notification(
                 "attacker_username": attacker_username,
                 "prev_owner_id":     prev_owner_id,
                 "prev_team_id":      prev_team_id,
+                "is_koth":           is_koth,
             },
             headers={"Authorization": f"Bearer {settings.supabase_service_key}"},
             timeout=5.0,
         )
     except Exception:
-        pass
+        log.exception("Failed to send base-captured push notification")
+
+
+def _check_stickers(db, player_id: str) -> None:
+    """Background task: check and award sticker achievements."""
+    try:
+        db.rpc("check_and_award_stickers", {"p_player_id": player_id}).execute()
+    except Exception:
+        log.exception("Failed to check sticker achievements")
 
 
 _ERROR_CODE_TO_HTTP = {
@@ -136,7 +149,7 @@ def _insert_base_lost_notification(db, prev_owner_id: str, base_name: str, attac
             "read":      False,
         }).execute()
     except Exception:
-        pass
+        log.exception("Failed to insert base_lost notification")
 
 
 def _insert_capture_notification(db, player_id: str, base_name: str, points: int) -> None:
@@ -151,13 +164,12 @@ def _insert_capture_notification(db, player_id: str, base_name: str, points: int
             "read":      False,
         }).execute()
     except Exception:
-        pass
+        log.exception("Failed to insert base_captured notification")
 
 
 def _insert_team_fortify_notification(db, team_id: str, fortifier_id: str, fortifier_name: str, base_name: str) -> None:
     """Notify teammates when someone fortifies a team base."""
     try:
-        from app.database import get_db
         teammates = db.table("players").select("id").eq(
             "team_id", team_id
         ).neq("id", fortifier_id).execute()
@@ -171,7 +183,7 @@ def _insert_team_fortify_notification(db, team_id: str, fortifier_id: str, forti
                 "read":      False,
             }).execute()
     except Exception:
-        pass
+        log.exception("Failed to insert team_fortify notification")
 
 
 def _maybe_insert_revenge_notification(db, attacker_id: str, base_id: str, base_name: str) -> None:
@@ -190,7 +202,7 @@ def _maybe_insert_revenge_notification(db, attacker_id: str, base_id: str, base_
                 "read":      False,
             }).execute()
     except Exception:
-        pass
+        log.exception("Failed to insert revenge notification")
 
 
 @router.post("/start")
@@ -199,6 +211,7 @@ def start_capture(
     background_tasks: BackgroundTasks,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
+    _=Depends(rate_limit("capture", 10, 60)),
 ):
     now = datetime.now(timezone.utc)
     # 1. Capture window check (cached after first call — 0 DB round trips)
@@ -207,32 +220,18 @@ def start_capture(
     today = datetime.now(get_city_tz(player["city_id"], db)).date().isoformat()
 
     # 2. GPS speed gate (in-memory check — 0 DB round trips unless spoofing flagged)
-    last_lat = player.get("last_lat")
-    last_lon = player.get("last_lon")
-    last_loc_at = player.get("last_location_at")
-    if last_lat is not None and last_lon is not None and last_loc_at:
-        try:
-            prev_time = datetime.fromisoformat(last_loc_at.replace("Z", "+00:00"))
-            elapsed_s = max((now - prev_time).total_seconds(), 1)
-            dist_from_last = haversine(
-                (last_lat, last_lon), (body.lat, body.lon), unit=Unit.METERS
-            )
-            if dist_from_last / elapsed_s > MAX_SPEED_MS:
-                background_tasks.add_task(
-                    lambda: db.table("spoofing_flags").insert({
-                        "player_id": player["id"],
-                        "reason":    f"speed_gate: {dist_from_last / elapsed_s * 3.6:.1f} km/h",
-                        "severity":  "medium",
-                    }).execute()
-                )
-                raise HTTPException(
-                    status_code=400,
-                    detail="GPS inconsistency detected — location changed too quickly",
-                )
-        except HTTPException:
-            raise
-        except Exception:
-            pass
+    try:
+        check_speed_gate(player, body.lat, body.lon, now)
+    except HTTPException:
+        # Log spoofing flag in background, then re-raise
+        background_tasks.add_task(
+            lambda: db.table("spoofing_flags").insert({
+                "player_id": player["id"],
+                "reason":    "speed_gate: capture attempt",
+                "severity":  "medium",
+            }).execute()
+        )
+        raise
 
     # 3. Execute entire capture flow in ONE DB round trip via do_capture RPC
     result = db.rpc("do_capture", {
@@ -252,9 +251,7 @@ def start_capture(
         status = _ERROR_CODE_TO_HTTP.get(data.get("code", ""), 400)
         raise HTTPException(status_code=status, detail=data["error"])
 
-    invalidate_player_cache(player["auth_id"])
-    invalidate_leaderboard_cache(player["city_id"])
-    invalidate_bases_cache(player["city_id"])
+    invalidate_all(player["city_id"], player["auth_id"])
 
     prev_owner_id = data.get("prev_owner_id")
     base_name = data.get("base_name", "A base")
@@ -267,6 +264,7 @@ def start_capture(
             attacker_username=player.get("username"),
             prev_owner_id=prev_owner_id,
             prev_team_id=data.get("prev_team_id"),
+            is_koth=data.get("is_koth", False),
         )
 
     # In-app notifications — background, never blocks response
@@ -296,6 +294,11 @@ def start_capture(
         points=data.get("points_awarded", 0),
     )
 
+    # Check for newly earned sticker achievements (background)
+    background_tasks.add_task(
+        _check_stickers, db=db, player_id=player["id"],
+    )
+
     return {
         "outcome":               data["outcome"],
         "points_awarded":        data["points_awarded"],
@@ -319,6 +322,12 @@ class FortifyRequest(BaseModel):
     lat: float
     lon: float
 
+    @model_validator(mode="before")
+    @classmethod
+    def check_coords(cls, values):
+        validate_lat_lon(values.get("lat", 0), values.get("lon", 0))
+        return values
+
 
 @router.post("/fortify")
 def fortify_base(
@@ -326,8 +335,12 @@ def fortify_base(
     background_tasks: BackgroundTasks,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
+    _=Depends(rate_limit("capture", 10, 60)),
 ):
     today = datetime.now(get_city_tz(player["city_id"], db)).date().isoformat()
+
+    # Speed gate — same anti-spoofing check as capture
+    check_speed_gate(player, body.lat, body.lon)
 
     # Execute entire fortify flow in ONE DB round trip via do_fortify RPC
     result = db.rpc("do_fortify", {
@@ -347,9 +360,7 @@ def fortify_base(
         status = _ERROR_CODE_TO_HTTP.get(data.get("code", ""), 400)
         raise HTTPException(status_code=status, detail=data["error"])
 
-    invalidate_player_cache(player["auth_id"])
-    invalidate_leaderboard_cache(player["city_id"])
-    invalidate_bases_cache(player["city_id"])
+    invalidate_all(player["city_id"], player["auth_id"])
 
     # Notify teammates when someone fortifies a team base
     if player.get("team_id"):
@@ -362,4 +373,9 @@ def fortify_base(
             base_name=data.get("base_id", body.base_id),
         )
 
-    return data
+    return {
+        "outcome":        data.get("outcome"),
+        "base_id":        body.base_id,
+        "fortified_until": data.get("fortified_until"),
+        "points_awarded": data.get("points_awarded", 0),
+    }

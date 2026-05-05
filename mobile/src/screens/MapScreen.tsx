@@ -231,16 +231,14 @@ export default function MapScreen() {
       const lat = latRef.current ?? 37.4419;
       const lon = lonRef.current ?? -122.1430;
       basesApi.list(cityId, lat, lon).then((res) => setBases(res.bases)).catch((err) => {
-        console.error("[MapScreen] bases fetch failed:", err?.message ?? err);
+        if (__DEV__) console.error("[MapScreen] bases fetch failed:", err?.message ?? err);
       });
     };
-    if (!hasFetchedBases.current) {
-      hasFetchedBases.current = true;
-      fetchBases();
-    }
+    hasFetchedBases.current = true;
+    fetchBases();
     const interval = setInterval(fetchBases, 300_000); // 5min fallback; realtime handles fast updates
     return () => clearInterval(interval);
-  }, []);
+  }, [cityId]);
 
   const handleStartCapture = useCallback(async (base: Base) => {
     if (!userLat || !userLon) return;
@@ -282,7 +280,7 @@ export default function MapScreen() {
       }
       // Check for shareable moments — only for non-first captures (first capture uses FTUE overlay)
       const currentPlayer = useGameStore.getState().player;
-      const totalCaptures = (currentPlayer?.all_time_captures ?? 0) + 1;
+      const totalCaptures = ((currentPlayer as any)?.all_time_captures ?? 0) + 1;
       if (totalCaptures === 100) {
         setShareMoment({
           type: "milestone_captures",
@@ -1049,8 +1047,9 @@ export default function MapScreen() {
       <MapboxGL.MapView
         style={styles.map}
         styleURL="mapbox://styles/mapbox/dark-v11"
-        logoEnabled={false}
-        attributionEnabled={false}
+        logoEnabled={true}
+        attributionEnabled={true}
+        attributionPosition={{ bottom: 8, left: 8 }}
       >
         {/* Camera — 3D follow mode during navigation, normal overview otherwise */}
         {navTarget && navMode3D ? (

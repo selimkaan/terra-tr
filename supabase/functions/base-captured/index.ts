@@ -14,13 +14,31 @@ Deno.serve(async (req) => {
     return new Response("Method not allowed", { status: 405 });
   }
 
+  // Auth: only the backend (service role) may call this function.
+  const authHeader = req.headers.get("Authorization") ?? "";
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!serviceKey || authHeader !== `Bearer ${serviceKey}`) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    serviceKey,
   );
 
-  const { base_name, attacker_username, prev_owner_id, prev_team_id } =
-    await req.json();
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return new Response("Invalid JSON", { status: 400 });
+  }
+  const { base_name, attacker_username, prev_owner_id, prev_team_id, is_koth } = body as {
+    base_name?: string;
+    attacker_username?: string;
+    prev_owner_id?: string;
+    prev_team_id?: string;
+    is_koth?: boolean;
+  };
 
   const recipients = new Set<string>();
 
@@ -52,10 +70,14 @@ Deno.serve(async (req) => {
   const attacker = attacker_username ?? "Someone";
   const messages = (players ?? []).map((p) => ({
     to: p.push_token,
-    title: `${base_name} was captured!`,
-    body: `${attacker} just took it. Their lock expires at midnight — be first there tomorrow to reclaim it.`,
+    title: `🚨 ${base_name} was captured!`,
+    body: is_koth
+      ? `${attacker} just took it. King of the Hill — you can reclaim it in 1 hour!`
+      : `${attacker} just took it. Reclaim it tomorrow — their lock expires at midnight.`,
     sound: "default",
-    data: { type: "base_captured" },
+    channelId: "game-alerts",
+    priority: "high",
+    data: { type: "base_captured", base_name },
   }));
 
   if (messages.length === 0) {

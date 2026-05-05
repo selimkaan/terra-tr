@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert, TextInput, Modal } from "react-native";
 import { router } from "expo-router";
-import { playersApi, PlayerStats, friendsApi, battlesApi, titlesApi, awardsApi, Friend, Battle, TitleInfo, SeasonAward } from "../services/api";
+import { playersApi, PlayerStats, friendsApi, battlesApi, titlesApi, awardsApi, stickersApi, Friend, Battle, TitleInfo, SeasonAward, Sticker } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
 import { supabase } from "../services/supabase";
 import * as C from "../theme/colors";
@@ -57,6 +57,11 @@ export default function ProfileScreen() {
   const [currentTitle, setCurrentTitle] = useState<string | null>(null);
   const [titlesLoading, setTitlesLoading] = useState(false);
   const [equipLoading, setEquipLoading]   = useState<string | null>(null);
+
+  // Stickers
+  const [stickers, setStickers]         = useState<Sticker[]>([]);
+  const [stickersLoading, setStickersLoading] = useState(false);
+  const [earnedCount, setEarnedCount]   = useState(0);
 
   // Awards
   const [awards, setAwards]           = useState<SeasonAward[]>([]);
@@ -131,13 +136,16 @@ export default function ProfileScreen() {
     loadFriends();
     setTitlesLoading(true);
     setAwardsLoading(true);
+    setStickersLoading(true);
     Promise.all([
       titlesApi.available().catch(() => null),
       awardsApi.history().catch(() => null),
-    ]).then(([titlesRes, awardsRes]) => {
+      stickersApi.list().catch(() => null),
+    ]).then(([titlesRes, awardsRes, stickersRes]) => {
       if (titlesRes) { setTitles(titlesRes.titles); setCurrentTitle(titlesRes.current_title); }
       if (awardsRes) { setAwards(awardsRes.awards); }
-    }).finally(() => { setTitlesLoading(false); setAwardsLoading(false); });
+      if (stickersRes) { setStickers(stickersRes.stickers); setEarnedCount(stickersRes.earned_count); }
+    }).finally(() => { setTitlesLoading(false); setAwardsLoading(false); setStickersLoading(false); });
   }, [player?.id]);
 
   const handleAddFriend = async () => {
@@ -664,6 +672,63 @@ export default function ProfileScreen() {
         </Pressable>
       </Modal>
 
+      {/* Stickers */}
+      {(stickersLoading || stickers.length > 0) && (
+        <>
+          <Text style={styles.sectionTitle}>
+            Stickers ({earnedCount}/{stickers.length})
+          </Text>
+          {stickersLoading ? (
+            <ActivityIndicator color={C.BRAND_GREEN} style={{ marginBottom: 16 }} />
+          ) : (
+            <View style={styles.stickerGrid}>
+              {stickers.map((s) => (
+                <View
+                  key={s.id}
+                  style={[
+                    styles.stickerCell,
+                    s.earned && styles.stickerCellEarned,
+                    s.earned && {
+                      borderColor:
+                        s.tier === "prismatic" ? C.PURPLE :
+                        s.tier === "emerald"   ? C.BRAND_GREEN :
+                        s.tier === "gold"      ? C.GOLD :
+                        s.tier === "silver"    ? "#B0BEC5" : "#8D6E63",
+                    },
+                  ]}
+                >
+                  <Text style={[
+                    styles.stickerIcon,
+                    !s.earned && styles.stickerIconLocked,
+                  ]}>
+                    {s.category === "capture"   ? (s.earned ? "\u2694" : "\u2694") :
+                     s.category === "walking"   ? "\u{1F6B6}" :
+                     s.category === "defense"   ? "\u{1F6E1}" :
+                     s.category === "social"    ? "\u{1F91D}" :
+                     s.category === "territory" ? "\u{1F3F4}" :
+                     s.category === "season"    ? "\u{1F3C6}" :
+                     s.category === "explore"   ? "\u{1F9ED}" :
+                     s.category === "premium"   ? "\u26A1" : "\u2B50"}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.stickerName,
+                      !s.earned && styles.stickerNameLocked,
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {s.name}
+                  </Text>
+                  {!s.earned && (
+                    <Text style={styles.stickerTier}>{s.tier}</Text>
+                  )}
+                </View>
+              ))}
+            </View>
+          )}
+        </>
+      )}
+
       {/* Titles */}
       {(titlesLoading || titles.length > 0) && (
         <>
@@ -770,6 +835,38 @@ export default function ProfileScreen() {
       {/* Sign out */}
       <Pressable style={styles.signOutBtn} onPress={handleSignOut}>
         <Text style={styles.signOutBtnText}>Sign Out</Text>
+      </Pressable>
+
+      {/* Delete account — required by Apple App Store */}
+      <Pressable
+        style={styles.deleteBtn}
+        onPress={() => {
+          Alert.alert(
+            "Delete Account?",
+            "This will permanently delete your account, stats, and team membership. This cannot be undone.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Delete Forever",
+                style: "destructive",
+                onPress: async () => {
+                  try {
+                    await playersApi.deleteAccount();
+                    _statsCache = null;
+                    _friendsCache = null;
+                    await supabase.auth.signOut();
+                    setPlayer(null);
+                    router.replace("/login");
+                  } catch (e: any) {
+                    Alert.alert("Error", e.message);
+                  }
+                },
+              },
+            ],
+          );
+        }}
+      >
+        <Text style={styles.deleteBtnText}>Delete Account</Text>
       </Pressable>
 
       {/* How to play */}
@@ -903,6 +1000,16 @@ const styles = StyleSheet.create({
     borderColor: C.RED_BG,
   },
   signOutBtnText: { color: C.RED, fontSize: 15, fontWeight: "700" },
+  deleteBtn: {
+    backgroundColor: C.BG_ELEVATED,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 8,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: C.RED_BG,
+  },
+  deleteBtnText: { color: C.RED, fontSize: 13, fontWeight: "600", opacity: 0.7 },
   explainerBtn: {
     backgroundColor: C.BG_ELEVATED,
     borderRadius: 14,
@@ -919,6 +1026,53 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   privacyBtnText: { color: C.NEUTRAL, fontSize: 13 },
+  // Sticker grid
+  stickerGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 24,
+  },
+  stickerCell: {
+    width: "22%",
+    aspectRatio: 1,
+    backgroundColor: C.BG_ELEVATED,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 6,
+    borderWidth: 1.5,
+    borderColor: C.BORDER,
+    opacity: 0.5,
+  },
+  stickerCellEarned: {
+    opacity: 1,
+    borderWidth: 2,
+  },
+  stickerIcon: {
+    fontSize: 22,
+    marginBottom: 3,
+  },
+  stickerIconLocked: {
+    opacity: 0.3,
+  },
+  stickerName: {
+    color: C.TEXT_PRIMARY,
+    fontSize: 9,
+    fontWeight: "700",
+    textAlign: "center",
+    lineHeight: 11,
+  },
+  stickerNameLocked: {
+    color: C.TEXT_TERTIARY,
+  },
+  stickerTier: {
+    color: C.TEXT_MUTED,
+    fontSize: 8,
+    marginTop: 1,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
   // Equipped title under username
   equippedTitle: {
     color: C.GOLD,

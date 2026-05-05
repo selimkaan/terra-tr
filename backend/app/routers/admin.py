@@ -2,11 +2,13 @@
 Admin endpoints — base approval, spoofing review.
 Protected by service role (no public access).
 """
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Header
 from app.config import settings
 from app.database import get_db
 
 router = APIRouter()
+log = logging.getLogger("terra.admin")
 
 
 def require_admin(x_admin_key: str = Header(...)):
@@ -22,6 +24,13 @@ def list_pending_bases(db=Depends(get_db), _=Depends(require_admin)):
 
 @router.post("/bases/{base_id}/approve")
 def approve_base(base_id: str, db=Depends(get_db), _=Depends(require_admin)):
+    # Verify the base exists before approving — prevents silent no-op on typos.
+    base = db.table("bases").select("id, name, status").eq("id", base_id).maybe_single().execute()
+    if not base.data:
+        raise HTTPException(status_code=404, detail=f"Base '{base_id}' not found")
+    if base.data["status"] == "approved":
+        return {"status": "already_approved", "base_id": base_id}
+
     db.table("bases").update({"status": "approved"}).eq("id", base_id).execute()
     # Initialize neutral ownership
     db.table("base_ownership").upsert({
@@ -30,12 +39,18 @@ def approve_base(base_id: str, db=Depends(get_db), _=Depends(require_admin)):
         "consecutive_days": 0,
         "is_stronghold": False,
     }).execute()
+    log.info("ADMIN: approved base %s (%s)", base_id, base.data.get("name"))
     return {"status": "approved", "base_id": base_id}
 
 
 @router.post("/bases/{base_id}/reject")
 def reject_base(base_id: str, db=Depends(get_db), _=Depends(require_admin)):
+    base = db.table("bases").select("id, name").eq("id", base_id).maybe_single().execute()
+    if not base.data:
+        raise HTTPException(status_code=404, detail=f"Base '{base_id}' not found")
+
     db.table("bases").update({"status": "rejected"}).eq("id", base_id).execute()
+    log.info("ADMIN: rejected base %s (%s)", base_id, base.data.get("name"))
     return {"status": "rejected", "base_id": base_id}
 
 
@@ -48,4 +63,5 @@ def list_flags(db=Depends(get_db), _=Depends(require_admin)):
 @router.post("/spoofing/flags/{flag_id}/review")
 def mark_reviewed(flag_id: str, db=Depends(get_db), _=Depends(require_admin)):
     db.table("spoofing_flags").update({"reviewed": True}).eq("id", flag_id).execute()
+    log.info("ADMIN: reviewed spoofing flag %s", flag_id)
     return {"status": "reviewed"}

@@ -43,16 +43,40 @@ export default function LoginScreen() {
     }
     setLoading(true);
     try {
-      const { data, error: authError } = await supabase.auth.signUp({ email: email.trim(), password });
-      console.log("[Login] signUp result:", JSON.stringify({ user: data.user?.id, hasSession: !!data.session, error: authError?.message }));
-      if (authError) throw new Error(authError.message);
-      if (!data.session) throw new Error("Check your email to confirm your account.");
+      // Check if currently signed in as anonymous — upgrade the session instead
+      // of creating a new user (which would orphan all anonymous progress).
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const isAnonymous = currentSession?.user?.is_anonymous ?? false;
 
-      const username = email.trim().split("@")[0];
-      console.log("[Login] calling register with username:", username);
-      const player = await playersApi.register(username, CITY_ID);
-      setPlayer(player);
-      router.replace("/");
+      if (isAnonymous) {
+        // Upgrade anonymous session: link email+password to existing identity
+        const { data, error: updateError } = await supabase.auth.updateUser({
+          email: email.trim(),
+          password,
+        });
+        if (__DEV__) console.log("[Login] updateUser result:", JSON.stringify({ user: data.user?.id, error: updateError?.message }));
+        if (updateError) throw new Error(updateError.message);
+
+        // Create username via the account endpoint (preserves existing player row)
+        const username = email.trim().split("@")[0];
+        const result = await playersApi.createAccount(username);
+        if (__DEV__) console.log("[Login] createAccount ok:", result);
+        const player = await playersApi.getMe();
+        setPlayer(player);
+        router.replace("/");
+      } else {
+        // Fresh sign-up (no existing anonymous session)
+        const { data, error: authError } = await supabase.auth.signUp({ email: email.trim(), password });
+        if (__DEV__) console.log("[Login] signUp result:", JSON.stringify({ user: data.user?.id, hasSession: !!data.session, error: authError?.message }));
+        if (authError) throw new Error(authError.message);
+        if (!data.session) throw new Error("Check your email to confirm your account.");
+
+        const username = email.trim().split("@")[0];
+        if (__DEV__) console.log("[Login] calling register with username:", username);
+        const player = await playersApi.register(username, CITY_ID);
+        setPlayer(player);
+        router.replace("/");
+      }
     } catch (e: any) {
       setError(e.message ?? "Sign up failed.");
     } finally {
@@ -74,15 +98,15 @@ export default function LoginScreen() {
       let player;
       try {
         player = await playersApi.getMe();
-        console.log("[Login] getMe ok:", player?.id);
+        if (__DEV__) console.log("[Login] getMe ok:", player?.id);
       } catch (getMeErr: any) {
-        console.log("[Login] getMe failed:", getMeErr.message, "— trying register");
+        if (__DEV__) console.log("[Login] getMe failed:", getMeErr.message, "— trying register");
         const username = email.trim().split("@")[0];
         try {
           player = await playersApi.register(username, CITY_ID);
-          console.log("[Login] register ok:", player?.id);
+          if (__DEV__) console.log("[Login] register ok:", player?.id);
         } catch (regErr: any) {
-          console.log("[Login] register failed:", regErr.message);
+          if (__DEV__) console.log("[Login] register failed:", regErr.message);
           throw regErr;
         }
       }

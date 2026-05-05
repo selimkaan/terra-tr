@@ -52,7 +52,7 @@ export default function ChatScreen() {
     try {
       await chatApi.send(player.team_id, text);
     } catch (e: any) {
-      console.warn("Send failed:", e.message);
+      if (__DEV__) console.warn("Send failed:", e.message);
     }
   };
 

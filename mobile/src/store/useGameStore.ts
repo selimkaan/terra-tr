@@ -3,7 +3,10 @@
  * Holds: player, bases, location, squad presence, FTUE step.
  */
 import { create } from "zustand";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Base, Player, Team } from "../services/api";
+
+const FTUE_STEP_KEY = "terra_ftue_step";
 
 interface SquadMember {
   playerId: string;
@@ -28,10 +31,7 @@ interface GameState {
   // Squad (real-time presence — never stored)
   squadPresence: Record<string, SquadMember>;
 
-  // FTUE
-  // TODO: ftueStep is not persisted to AsyncStorage — a mid-FTUE app restart resets to step 0.
-  // This is acceptable for now because player.ftue_completed (from the server) guards re-entry
-  // once the player finishes step 4. Only players who quit between steps 1-3 are affected.
+  // FTUE — persisted to AsyncStorage so mid-FTUE restart resumes correctly
   ftueStep: number;
 
   // Actions
@@ -76,5 +76,16 @@ export const useGameStore = create<GameState>((set) => ({
       return { squadPresence: rest };
     }),
 
-  setFtueStep: (step) => set({ ftueStep: step }),
+  setFtueStep: (step) => {
+    set({ ftueStep: step });
+    AsyncStorage.setItem(FTUE_STEP_KEY, String(step)).catch(() => {});
+  },
 }));
+
+// Hydrate ftueStep from AsyncStorage on app start
+AsyncStorage.getItem(FTUE_STEP_KEY).then((val) => {
+  if (val != null) {
+    const step = parseInt(val, 10);
+    if (!isNaN(step)) useGameStore.setState({ ftueStep: step });
+  }
+}).catch(() => {});

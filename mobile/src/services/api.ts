@@ -9,6 +9,9 @@ async function getAuthHeader(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+const REQUEST_TIMEOUT_MS = 10_000; // 10s — outdoor GPS use means slow/flaky connections
+const MAX_RETRIES = 1;            // retry once on network errors (not on 4xx/5xx)
+
 async function request<T>(
   method: string,
   path: string,
@@ -21,20 +24,42 @@ async function request<T>(
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)));
   }
 
-  const res = await fetch(url.toString(), {
-    method,
-    headers: { "Content-Type": "application/json", ...headers },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let lastError: Error | null = null;
+  const isIdempotent = method === "GET";
+  const attempts = isIdempotent ? MAX_RETRIES + 1 : 1;
 
-  if (!res.ok) {
-    const text = await res.text();
-    console.log("[API]", method, path, "→", res.status, text);
-    let err: any = {};
-    try { err = JSON.parse(text); } catch {}
-    throw new Error(err.detail || text || `HTTP ${res.status}`);
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    try {
+      const res = await fetch(url.toString(), {
+        method,
+        headers: { "Content-Type": "application/json", ...headers },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (!res.ok) {
+        const text = await res.text();
+        if (__DEV__) console.log("[API]", method, path, "→", res.status, text);
+        let err: any = {};
+        try { err = JSON.parse(text); } catch {}
+        throw new Error(err.detail || text || `HTTP ${res.status}`);
+      }
+      return res.json();
+    } catch (e: any) {
+      clearTimeout(timer);
+      lastError = e;
+      // Only retry on network/timeout errors for idempotent requests
+      const isNetworkError = e.name === "AbortError" || e.name === "TypeError";
+      if (!isIdempotent || !isNetworkError || attempt >= attempts - 1) throw e;
+      // Brief backoff before retry
+      await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+    }
   }
-  return res.json();
+  throw lastError!;
 }
 
 // ── Players ──────────────────────────────────────────────────────────────────
@@ -56,6 +81,8 @@ export const playersApi = {
     request<{ status: string }>("POST", "/v1/players/me/push-token", { token }),
   setColor: (color: string) =>
     request<Player>("POST", "/v1/players/me/color", { color }),
+  deleteAccount: () =>
+    request<{ status: string }>("DELETE", "/v1/players/me"),
   search: (username: string) =>
     request<{ players: Player[] }>("GET", "/v1/players/search", undefined, { username }),
 };
@@ -212,6 +239,14 @@ export const battlesApi = {
   decline: (battleId: string) =>
     request<{ status: string }>("POST", `/v1/battles/${battleId}/decline`),
   list: () => request<{ battles: Battle[] }>("GET", "/v1/battles"),
+};
+
+// ── Stickers ─────────────────────────────────────────────────────────────────
+export const stickersApi = {
+  list: () =>
+    request<{ stickers: Sticker[]; earned_count: number }>("GET", "/v1/stickers"),
+  check: () =>
+    request<{ new_stickers: Sticker[] }>("POST", "/v1/stickers/check"),
 };
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -458,6 +493,16 @@ export interface TitleInfo {
   progress: number;
   current: number;
   required: number;
+}
+
+export interface Sticker {
+  id: string;
+  name: string;
+  tier: "bronze" | "silver" | "gold" | "emerald" | "prismatic";
+  category: string;
+  required: number;
+  earned: boolean;
+  earned_at: string | null;
 }
 
 export interface SeasonAward {

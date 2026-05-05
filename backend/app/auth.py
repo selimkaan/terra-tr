@@ -1,11 +1,14 @@
 import json
+import logging
 import os
-import time
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, jwk, JWTError
 from app.database import get_db
+from app.cache import BoundedTTLCache
+from app.config import settings as app_settings
 
+log = logging.getLogger("terra")
 security = HTTPBearer()
 
 # Supabase project uses ES256.
@@ -16,7 +19,12 @@ _jwk_raw = os.environ.get("SUPABASE_JWT_PUBLIC_KEY")
 if _jwk_raw:
     _SUPABASE_JWK = json.loads(_jwk_raw)
 else:
-    # Fallback to hardcoded value for local dev — override in production via env var.
+    if app_settings.environment != "development":
+        raise RuntimeError(
+            "SUPABASE_JWT_PUBLIC_KEY is not set. "
+            "This is required in production. Set the env var to your project's JWK "
+            "(Supabase Dashboard → Settings → API → JWT Settings → JWKS)."
+        )
     _SUPABASE_JWK = {
         "alg": "ES256",
         "crv": "P-256",
@@ -27,16 +35,16 @@ else:
     }
 _PUBLIC_KEY = jwk.construct(_SUPABASE_JWK, algorithm="ES256")
 
-# Player cache: auth_id -> (player_dict, expires_at)
+# Player cache: auth_id -> player_dict
 # Avoids a Supabase round-trip on every authenticated request.
 # TTL is short so token/points changes propagate quickly.
-_PLAYER_CACHE: dict[str, tuple[dict, float]] = {}
-_CACHE_TTL = 20  # seconds
+# Bounded to 2048 entries to prevent unbounded memory growth.
+_PLAYER_CACHE = BoundedTTLCache(max_size=2048, ttl=20)
 
 
 def invalidate_player_cache(auth_id: str) -> None:
     """Call this after any endpoint that mutates the player row."""
-    _PLAYER_CACHE.pop(auth_id, None)
+    _PLAYER_CACHE.invalidate(auth_id)
 
 
 def decode_supabase_token(token: str) -> str:
@@ -63,13 +71,13 @@ async def get_current_player(
     auth_id = decode_supabase_token(credentials.credentials)
 
     cached = _PLAYER_CACHE.get(auth_id)
-    if cached and time.monotonic() < cached[1]:
-        return cached[0]
+    if cached is not None:
+        return cached
 
     result = db.table("players").select("*").eq("auth_id", auth_id).limit(1).execute()
     if not result.data:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Player not found")
 
     player = result.data[0]
-    _PLAYER_CACHE[auth_id] = (player, time.monotonic() + _CACHE_TTL)
+    _PLAYER_CACHE.set(auth_id, player)
     return player

@@ -3,7 +3,7 @@ export default {
     name: "Terra",
     slug: "terra",
     scheme: "terra",
-    version: "0.1.0",
+    version: "1.0.0",
     orientation: "portrait",
     icon: "./assets/icon.png",
     userInterfaceStyle: "dark",
@@ -57,6 +57,14 @@ export default {
       ],
       "expo-router",
       "expo-notifications",
+      [
+        "expo-build-properties",
+        {
+          ios: {
+            privacyManifestPath: "./ios/PrivacyInfo.xcprivacy",
+          },
+        },
+      ],
     ],
     extra: {
       supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,

@@ -1,17 +1,17 @@
-import time
 from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, validator
+from pydantic import BaseModel, field_validator
 from app.database import get_db
 from app.auth import get_current_player
+from app.cache import BoundedTTLCache
+from app.validation import validate_lat_lon
 
 router = APIRouter()
 
 # 30-second server-side cache for bases_near_point results.
 # Key: "{city_id}:{lat_grid}:{lon_grid}" where lat/lon are rounded to 3dp (~100m grid).
-# Invalidated on any capture or fortify in that city.
-_BASES_CACHE: dict[str, tuple[list, float]] = {}
-_BASES_TTL = 30  # seconds
+# Bounded to 512 entries (~100m grid cells) to prevent unbounded memory growth.
+_BASES_CACHE = BoundedTTLCache(max_size=512, ttl=30)
 
 
 def _grid_key(city_id: str, lat: float, lon: float) -> str:
@@ -20,16 +20,14 @@ def _grid_key(city_id: str, lat: float, lon: float) -> str:
 
 def invalidate_bases_cache(city_id: str) -> None:
     """Drop all cached base results for a city. Called after any capture or fortify."""
-    keys = [k for k in _BASES_CACHE if k.startswith(f"{city_id}:")]
-    for k in keys:
-        _BASES_CACHE.pop(k, None)
+    _BASES_CACHE.invalidate_prefix(f"{city_id}:")
 
 
 def _bases_near_point(city_id: str, lat: float, lon: float, radius_m: int, db) -> list:
     key = _grid_key(city_id, lat, lon)
     cached = _BASES_CACHE.get(key)
-    if cached and time.monotonic() < cached[1]:
-        return cached[0]
+    if cached is not None:
+        return cached
     result = db.rpc("bases_near_point", {
         "p_lat": lat,
         "p_lon": lon,
@@ -37,7 +35,7 @@ def _bases_near_point(city_id: str, lat: float, lon: float, radius_m: int, db) -
         "p_city_id": city_id,
     }).execute()
     data = result.data or []
-    _BASES_CACHE[key] = (data, time.monotonic() + _BASES_TTL)
+    _BASES_CACHE.set(key, data)
     return data
 
 
@@ -50,6 +48,11 @@ def list_bases(
     db=Depends(get_db),
 ):
     """Return all approved bases within radius of player, with ownership info."""
+    try:
+        validate_lat_lon(lat, lon)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    radius_m = min(radius_m, 50_000)  # cap at 50km to prevent full-table scans
     return {"bases": _bases_near_point(city_id, lat, lon, radius_m, db)}
 
 
@@ -116,7 +119,8 @@ def get_base_history(base_id: str, db=Depends(get_db)):
 class SetBaseNameRequest(BaseModel):
     custom_name: str
 
-    @validator("custom_name")
+    @field_validator("custom_name")
+    @classmethod
     def validate_length(cls, v):
         v = v.strip()
         if not v:

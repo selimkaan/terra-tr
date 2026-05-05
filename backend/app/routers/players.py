@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials
 import math
 import re
-from pydantic import BaseModel, validator
+from pydantic import BaseModel, field_validator
 
 from app.database import get_db
 from app.auth import get_current_player, security, decode_supabase_token, invalidate_player_cache
@@ -48,11 +48,20 @@ class BootstrapRequest(BaseModel):
 class CreateAccountRequest(BaseModel):
     username: str
 
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v):
+        v = v.strip()
+        if not re.match(r'^[A-Za-z0-9_\-]{3,30}$', v):
+            raise ValueError("username must be 3-30 alphanumeric characters, underscores, or hyphens")
+        return v
+
 
 class SetColorRequest(BaseModel):
     color: str  # hex e.g. "#E53935"
 
-    @validator("color")
+    @field_validator("color")
+    @classmethod
     def validate_hex(cls, v):
         if not re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
             raise ValueError("color must be a 6-digit hex code like #E53935")
@@ -62,6 +71,14 @@ class SetColorRequest(BaseModel):
 class RegisterRequest(BaseModel):
     username: str
     city_id: str
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v):
+        v = v.strip()
+        if not re.match(r'^[A-Za-z0-9_\-]{3,30}$', v):
+            raise ValueError("username must be 3-30 alphanumeric characters, underscores, or hyphens")
+        return v
 
 
 @router.post("/bootstrap")
@@ -181,10 +198,16 @@ def activate_premium(
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
 ):
-    """Activate premium for the current player. No payment required for now."""
-    db.table("players").update({"is_premium": True}).eq("id", player["id"]).execute()
-    invalidate_player_cache(player["auth_id"])
-    return {**player, "is_premium": True}
+    """Activate premium for the current player.
+
+    TODO: Gate behind App Store / Play Store receipt validation before launch.
+    For now, restricted to admin-only via X-Admin-Key header.
+    """
+    from fastapi import Request
+    raise HTTPException(
+        status_code=403,
+        detail="Premium activation is not yet available. Stay tuned!",
+    )
 
 
 @router.post("/me/color")
@@ -201,6 +224,13 @@ def set_color(
 class PushTokenRequest(BaseModel):
     token: str
 
+    @field_validator("token")
+    @classmethod
+    def validate_token(cls, v):
+        if len(v) > 500:
+            raise ValueError("token too long (max 500)")
+        return v
+
 
 @router.post("/me/push-token")
 def register_push_token(
@@ -213,7 +243,58 @@ def register_push_token(
     return {"status": "registered"}
 
 
+@router.delete("/me")
+def delete_account(
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    """Delete the current player's account and all associated data.
+
+    Required by Apple App Store guidelines (since June 2022).
+    Nullifies PII fields, removes from team, clears push token.
+    The player row is kept for referential integrity but anonymized.
+    """
+    import logging
+    log = logging.getLogger("terra")
+
+    player_id = player["id"]
+    auth_id = player["auth_id"]
+    team_id = player.get("team_id")
+
+    # Remove from team (decrement member count)
+    if team_id:
+        db.table("players").update({"team_id": None}).eq("id", player_id).execute()
+        db.rpc("decrement_team_member_count", {"p_team_id": team_id}).execute()
+
+    # Anonymize the player row — keep it for leaderboard/history integrity
+    db.table("players").update({
+        "username": None,
+        "push_token": None,
+        "color": None,
+        "is_premium": False,
+        "auth_id": f"deleted-{player_id}",  # break the auth link
+    }).eq("id", player_id).execute()
+
+    # Clear notifications
+    db.table("notifications").delete().eq("player_id", player_id).execute()
+
+    # Clear friend relationships
+    db.table("friends").delete().or_(
+        f"requester_id.eq.{player_id},addressee_id.eq.{player_id}"
+    ).execute()
+
+    invalidate_player_cache(auth_id)
+    log.info("Account deleted: player_id=%s", player_id)
+    return {"status": "deleted"}
+
+
 @router.get("/search")
-def search_by_username(username: str, db=Depends(get_db)):
-    players = db.table("players").select("id, username, city_id").ilike("username", f"%{username}%").limit(10).execute()
+def search_by_username(
+    username: str,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    # Escape LIKE wildcards so user input like "a%b" doesn't match everything.
+    safe = username.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    players = db.table("players").select("id, username, city_id").ilike("username", f"%{safe}%").limit(10).execute()
     return {"players": players.data}

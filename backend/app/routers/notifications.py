@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from app.database import get_db
 from app.auth import get_current_player
 
@@ -7,7 +7,7 @@ router = APIRouter()
 
 @router.get("")
 def list_notifications(
-    limit: int = 50,
+    limit: int = Query(50, le=200),
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
 ):

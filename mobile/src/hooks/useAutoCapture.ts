@@ -23,7 +23,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Vibration } from "react-native";
-import { captureApi, visitApi, playersApi, basesApi, Base, Player } from "../services/api";
+import { captureApi, visitApi, playersApi, basesApi, Base, type Player } from "../services/api";
 import { distanceM } from "../utils/geo";
 import { useGameStore } from "../store/useGameStore";
 
@@ -36,6 +36,32 @@ interface VisitEntry {
   lastAward:  number;
   capturedBy: string | null;
   teamId:     string | null;
+}
+
+/** Pure eligibility check — shared between interval tick and GPS-update handler. */
+function getBaseEligibility(
+  base: Base,
+  player: Player,
+  today: string,
+  inCaptureWindow: boolean,
+) {
+  const isCapturable =
+    inCaptureWindow &&
+    base.captured_by !== player.id &&
+    !(player.team_id && base.team_id === player.team_id) &&
+    // KOTH bases use 1hr cooldown (server-enforced), not same-day protection
+    (base.is_koth || base.fortified_until !== today);
+
+  const isFortifiable =
+    base.captured_by != null &&
+    !base.is_koth && // KOTH bases cannot be fortified
+    (base.captured_by === player.id ||
+      (player.team_id != null && base.team_id === player.team_id)) &&
+    base.fortified_until !== today;
+
+  const isVisitable = base.captured_by != null && !isCapturable;
+
+  return { isCapturable, isFortifiable, isVisitable };
 }
 
 export function useAutoCapture(): {
@@ -102,16 +128,7 @@ export function useAutoCapture(): {
         const dist    = distanceM(userLat, userLon, base.lat, base.lon);
         const inRange = dist <= CAPTURE_RADIUS_M;
 
-      const isCapturable = (
-        inCaptureWindow &&
-        base.captured_by !== p.id &&
-        !(p.team_id && base.team_id === p.team_id) &&
-        base.fortified_until !== today
-      );
-
-      // Any held base you cannot capture is visitable — covers own base (solo or team),
-      // teammate's base, fortified base, and bases captured today (auto-fortified).
-      const isVisitable = base.captured_by != null && !isCapturable;
+      const { isCapturable, isFortifiable, isVisitable } = getBaseEligibility(base, p, today, inCaptureWindow);
 
       // ── AUTO-CAPTURE (premium only) ────────────────────────────────────────
       if (p.is_premium && inRange && isCapturable) {
@@ -135,12 +152,6 @@ export function useAutoCapture(): {
       }
 
       // ── AUTO-FORTIFY (premium only) ───────────────────────────────────────
-      const isFortifiable = (
-        base.captured_by != null &&
-        (base.captured_by === p.id || (p.team_id != null && base.team_id === p.team_id)) &&
-        base.fortified_until !== today
-      );
-
       if (p.is_premium && inRange && isFortifiable) {
         const lastTry = lastFortifyAttempt.current.get(base.id) ?? 0;
         if (now - lastTry > CAPTURE_COOLDOWN_MS) {
@@ -178,6 +189,7 @@ export function useAutoCapture(): {
             return next;
           });
         } else if (now - existing.lastAward >= VISIT_INTERVAL_MS) {
+          const prevLastAward = existing.lastAward;
           existing.lastAward = now;
           if (userLat != null && userLon != null) {
             visitApi.claim(base.id, userLat, userLon)
@@ -185,11 +197,11 @@ export function useAutoCapture(): {
                 playersApi.getMe().then(setPlayer).catch(() => {});
               })
               .catch(() => {
-                existing.lastAward = existing.lastAward - VISIT_INTERVAL_MS;
+                existing.lastAward = prevLastAward; // restore original, don't subtract
               });
           } else {
             // No GPS available — retry on next tick
-            existing.lastAward = existing.lastAward - VISIT_INTERVAL_MS;
+            existing.lastAward = prevLastAward;
           }
         }
       }
@@ -224,14 +236,8 @@ export function useAutoCapture(): {
           const dist = distanceM(userLat, userLon, base.lat, base.lon);
           if (dist > CAPTURE_RADIUS_M) continue;
 
-          const isCapturable = (
-            inCaptureWindow &&
-            base.captured_by !== p.id &&
-            !(p.team_id && base.team_id === p.team_id) &&
-            base.fortified_until !== today
-          );
+          const { isCapturable, isFortifiable, isVisitable } = getBaseEligibility(base, p, today, inCaptureWindow);
 
-          // Auto-capture
           if (isCapturable) {
             const lastTry = lastCapAttempt.current.get(base.id) ?? 0;
             if (now - lastTry > CAPTURE_COOLDOWN_MS) {
@@ -249,12 +255,6 @@ export function useAutoCapture(): {
             }
           }
 
-          // Auto-fortify
-          const isFortifiable = (
-            base.captured_by != null &&
-            (base.captured_by === p.id || (p.team_id != null && base.team_id === p.team_id)) &&
-            base.fortified_until !== today
-          );
           if (isFortifiable) {
             const lastTry = lastFortifyAttempt.current.get(base.id) ?? 0;
             if (now - lastTry > CAPTURE_COOLDOWN_MS) {
@@ -269,8 +269,6 @@ export function useAutoCapture(): {
             }
           }
 
-          // Auto-visit
-          const isVisitable = base.captured_by != null && !isCapturable;
           if (isVisitable) {
             startVisit(base);
           }

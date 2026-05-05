@@ -5,10 +5,11 @@
  */
 import { useEffect } from "react";
 import * as Notifications from "expo-notifications";
+import { Platform } from "react-native";
+import Constants from "expo-constants";
 
 let Device: { isDevice: boolean } | null = null;
 try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
   Device = require("expo-device");
 } catch {
   // Native module not yet linked — requires a dev build rebuild
@@ -16,6 +17,7 @@ try {
 import { playersApi } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
 
+// Configure how notifications appear when the app is in the foreground.
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -31,7 +33,7 @@ export function usePushToken() {
 
   useEffect(() => {
     if (!player?.id) return;
-    if (!Device?.isDevice) return; // simulator or native module not linked
+    if (!Device?.isDevice) return;
 
     (async () => {
       const { status: existing } = await Notifications.getPermissionsAsync();
@@ -44,10 +46,30 @@ export function usePushToken() {
 
       if (finalStatus !== "granted") return;
 
-      const tokenData = await Notifications.getExpoPushTokenAsync();
+      // projectId is REQUIRED in Expo SDK 54+ for getExpoPushTokenAsync.
+      // Without it, the call throws on standalone builds.
+      const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+      const tokenData = await Notifications.getExpoPushTokenAsync({
+        projectId: projectId ?? undefined,
+      });
       const token = tokenData.data;
 
       await playersApi.savePushToken(token).catch(() => {});
+
+      // Android: create notification channel for high-priority alerts
+      if (Platform.OS === "android") {
+        await Notifications.setNotificationChannelAsync("game-alerts", {
+          name: "Game Alerts",
+          importance: Notifications.AndroidImportance.HIGH,
+          sound: "default",
+          vibrationPattern: [0, 80, 60, 120],
+        });
+        await Notifications.setNotificationChannelAsync("morning-summary", {
+          name: "Morning Summary",
+          importance: Notifications.AndroidImportance.DEFAULT,
+          sound: "default",
+        });
+      }
     })();
   }, [player?.id]);
 }

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from app.database import get_db
 from app.auth import get_current_player
+from app.validation import is_valid_uuid
 
 router = APIRouter()
 
@@ -195,6 +196,15 @@ def create_battle(
     """
     if body.type not in ("personal", "team"):
         raise HTTPException(400, "type must be 'personal' or 'team'")
+
+    # Validate all user-supplied IDs are proper UUIDs before they are
+    # interpolated into PostgREST filter strings (prevents filter injection).
+    for pid in body.invited_player_ids:
+        if not is_valid_uuid(pid):
+            raise HTTPException(400, f"Invalid player ID: {pid}")
+    for tid in body.invited_team_ids:
+        if not is_valid_uuid(tid):
+            raise HTTPException(400, f"Invalid team ID: {tid}")
 
     year, month = _current_season()
 

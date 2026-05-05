@@ -17,23 +17,27 @@ State is stored in visit_bonuses:
   claim_count     — total awards today for this pair.
 """
 
+import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+
+log = logging.getLogger("terra")
+from pydantic import BaseModel, model_validator
 from haversine import haversine, Unit
 
 from app.config import settings
 from app.database import get_db
-from app.auth import get_current_player, invalidate_player_cache
+from app.auth import get_current_player
+from app.cache import invalidate_all
 from app.city_tz import get_city_tz
+from app.speed_gate import check_speed_gate
+from app.validation import validate_lat_lon
+from app.rate_limit import rate_limit
 
 router = APIRouter()
 
-VISIT_FIRST_PTS   = 10        # flat bonus on first visit per base per day
-VISIT_PTS         = 3         # subsequent hourly ticks
-MIN_INTERVAL_SECS = 55 * 60  # 55 min — tolerates minor client clock drift
-MAX_BASES_PER_DAY = 3
-MAX_SPEED_MS      = 25_000 / 3600  # 25 km/h = 6.94 m/s
+VISIT_FIRST_PTS   = 10   # flat bonus on first visit per base per day
+VISIT_PTS         = 3    # subsequent hourly ticks
 
 
 class VisitClaimRequest(BaseModel):
@@ -41,12 +45,19 @@ class VisitClaimRequest(BaseModel):
     lat: float
     lon: float
 
+    @model_validator(mode="before")
+    @classmethod
+    def check_coords(cls, values):
+        validate_lat_lon(values.get("lat", 0), values.get("lon", 0))
+        return values
+
 
 @router.post("/claim")
 def claim_visit(
     body: VisitClaimRequest,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
+    _=Depends(rate_limit("visit", 12, 60)),
 ):
     now   = datetime.now(timezone.utc)
     today = datetime.now(get_city_tz(player["city_id"], db)).date().isoformat()
@@ -88,25 +99,7 @@ def claim_visit(
 
     # GPS speed gate — only checked on first visit (subsequent claims don't require proximity)
     if not existing.data:
-        last_lat = player.get("last_lat")
-        last_lon = player.get("last_lon")
-        last_loc_at = player.get("last_location_at")
-        if last_lat is not None and last_lon is not None and last_loc_at:
-            try:
-                prev_time = datetime.fromisoformat(last_loc_at.replace("Z", "+00:00"))
-                elapsed_s = max((now - prev_time).total_seconds(), 1)
-                dist_from_last = haversine(
-                    (last_lat, last_lon), (body.lat, body.lon), unit=Unit.METERS
-                )
-                if dist_from_last / elapsed_s > MAX_SPEED_MS:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="GPS inconsistency detected — location changed too quickly",
-                    )
-            except HTTPException:
-                raise
-            except Exception:
-                pass
+        check_speed_gate(player, body.lat, body.lon, now)
 
     if existing.data:
         # 3a. Rate limit — reject if claimed less than 55 min ago
@@ -114,8 +107,8 @@ def claim_visit(
             existing.data["last_claimed_at"].replace("Z", "+00:00")
         )
         elapsed = (now - last).total_seconds()
-        if elapsed < MIN_INTERVAL_SECS:
-            wait_min = int((MIN_INTERVAL_SECS - elapsed) / 60) + 1
+        if elapsed < settings.visit_min_interval_secs:
+            wait_min = int((settings.visit_min_interval_secs - elapsed) / 60) + 1
             raise HTTPException(
                 status_code=429,
                 detail=f"Visit already claimed — come back in ~{wait_min} min",
@@ -136,10 +129,10 @@ def claim_visit(
             .eq("visit_date", today)
             .execute()
         )
-        if (daily_count.count or 0) >= MAX_BASES_PER_DAY:
+        if (daily_count.count or 0) >= settings.visit_max_bases_per_day:
             raise HTTPException(
                 status_code=400,
-                detail=f"Daily visit limit reached ({MAX_BASES_PER_DAY} bases per day)",
+                detail=f"Daily visit limit reached ({settings.visit_max_bases_per_day} bases per day)",
             )
 
     # 6. Upsert visit record
@@ -165,12 +158,12 @@ def claim_visit(
     # First visit of the day earns the flat arrival bonus; subsequent ticks earn 1 pt each.
     pts = VISIT_FIRST_PTS if not existing.data else VISIT_PTS
 
-    db.table("players").update({
-        "total_points":   player["total_points"]  + pts,
-        "season_points":  player["season_points"] + pts,
-        "xp":             player["xp"]            + pts,
-        "last_active_at": now.isoformat(),
-    }).eq("id", player["id"]).execute()
+    # Atomic increment via RPC — avoids read-then-write race when two
+    # visit claims arrive concurrently for the same player.
+    db.rpc("increment_player_pts", {
+        "p_player_id": player["id"],
+        "p_pts":       pts,
+    }).execute()
 
     if player.get("team_id"):
         db.rpc("increment_team_pts", {
@@ -189,7 +182,7 @@ def claim_visit(
         }).execute()
         daily_bonus = daily_result.data or 0
     except Exception:
-        pass
+        log.exception("Failed to award daily active bonus in visit")
 
-    invalidate_player_cache(player.get("auth_id"))
+    invalidate_all(player["city_id"], player.get("auth_id"))
     return {"points_awarded": pts, "daily_bonus": daily_bonus}

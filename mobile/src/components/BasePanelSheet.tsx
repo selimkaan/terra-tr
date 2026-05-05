@@ -123,8 +123,8 @@ export default function BasePanelSheet({
 
   const isFortified = base.fortified_until === today;
   // Same-day fortification: a base captured today is auto-fortified until midnight — cannot be recaptured.
-  // Convert the UTC timestamp to local date before comparing so midnight boundaries are correct.
-  const capturedToday = base.captured_at
+  // KOTH bases use a 1hr cooldown instead of same-day protection, so capturedToday is false for them.
+  const capturedToday = base.captured_at && !base.is_koth
     ? new Date(base.captured_at).toLocaleDateString("en-CA") === today
     : false;
 
@@ -426,6 +426,10 @@ export default function BasePanelSheet({
               ) : isFortified ? (
                 <View style={[styles.btn, styles.btnOwned]}>
                   <Text style={styles.btnText}>Fortified — cannot be captured today</Text>
+                </View>
+              ) : base.is_koth ? (
+                <View style={[styles.btn, styles.btnOwned]}>
+                  <Text style={[styles.btnText, styles.btnTextMuted]}>KOTH bases cannot be fortified</Text>
                 </View>
               ) : inRange ? (
                   <Pressable style={[styles.btn, styles.btnFortify]} onPress={onFortify}>

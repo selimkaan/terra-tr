@@ -3,6 +3,7 @@ from pydantic import BaseModel
 
 from app.database import get_db
 from app.auth import get_current_player
+from app.rate_limit import rate_limit
 
 router = APIRouter()
 
@@ -36,6 +37,7 @@ def send_message(
     body: SendMessageRequest,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
+    _=Depends(rate_limit("chat", 10, 30)),
 ):
     if player.get("team_id") != team_id:
         raise HTTPException(status_code=403, detail="Not a member of this team")

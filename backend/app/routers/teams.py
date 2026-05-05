@@ -3,7 +3,7 @@ import secrets
 import string
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from app.config import settings
 from app.database import get_db
@@ -18,7 +18,7 @@ def _generate_join_code(db) -> str:
         existing = db.table("teams").select("id").eq("join_code", code).maybe_single().execute()
         if not existing.data:
             return code
-    raise RuntimeError("Could not generate unique join code")
+    raise HTTPException(status_code=500, detail="Could not generate unique join code — please retry")
 
 router = APIRouter()
 
@@ -27,6 +27,14 @@ class CreateTeamRequest(BaseModel):
     name: str
     color: str       # hex color e.g. "#FF5733"
     city_id: str
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v):
+        v = v.strip()
+        if not v or len(v) > 30:
+            raise ValueError("team name must be 1–30 characters")
+        return v
 
 
 class JoinTeamRequest(BaseModel):
@@ -260,23 +268,25 @@ def leave_team(
     if player.get("team_id") != team_id:
         raise HTTPException(status_code=400, detail="Not a member of this team")
 
-    team = db.table("teams").select("*").eq("id", team_id).maybe_single().execute()
+    team = db.table("teams").select("captain_id").eq("id", team_id).maybe_single().execute()
     if not team.data:
         raise HTTPException(status_code=404, detail="Team not found")
-    t = team.data
-    new_count = max(0, t["member_count"] - 1)
 
     # Remove player from team first
     db.table("players").update({"team_id": None}).eq("id", player["id"]).execute()
     invalidate_player_cache(player["auth_id"])
 
+    # Atomic decrement — avoids the read-then-write race when two players
+    # leave simultaneously (both read count=3, both write count=2).
+    new_count_result = db.rpc("decrement_team_member_count", {"p_team_id": team_id}).execute()
+    new_count = new_count_result.data if isinstance(new_count_result.data, int) else 0
+
     if new_count == 0:
         # Last member — delete the team entirely so the name is freed
         db.table("teams").delete().eq("id", team_id).execute()
     else:
-        db.table("teams").update({"member_count": new_count}).eq("id", team_id).execute()
         # If captain leaves and others remain, assign new captain
-        if t["captain_id"] == player["id"]:
+        if team.data["captain_id"] == player["id"]:
             next_captain = (
                 db.table("players").select("id")
                 .eq("team_id", team_id).neq("id", player["id"])
