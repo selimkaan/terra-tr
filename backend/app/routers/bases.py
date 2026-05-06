@@ -214,11 +214,11 @@ def get_koth_bases(
     """Return King of the Hill bases for the current season."""
     city_id = player.get("city_id")
     if not city_id:
-        return {"koth_bases": []}
+        return {"bases": []}
     result = db.table("koth_bases").select(
         "*, bases(*), seasons!inner(id, city_id, ended_at)"
     ).eq("seasons.city_id", city_id).is_("seasons.ended_at", "null").execute()
-    return {"koth_bases": result.data or []}
+    return {"bases": result.data or []}
 
 
 # ── Base flagging ───────────────────────────────────────────────────────────

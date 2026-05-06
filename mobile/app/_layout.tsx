@@ -1,12 +1,12 @@
 import React, { useEffect } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
-import { Stack, router, ErrorBoundary as ExpoErrorBoundary } from "expo-router";
+import { Stack, router } from "expo-router";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { StatusBar } from "expo-status-bar";
 import * as Location from "expo-location";
 import { supabase } from "../src/services/supabase";
 import { useGameStore } from "../src/store/useGameStore";
-import { playersApi } from "../src/services/api";
+import { playersApi, clearAuthCache } from "../src/services/api";
 
 export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
   return (
@@ -70,6 +70,7 @@ export default function RootLayout() {
     init();
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      clearAuthCache();
       if (session) {
         playersApi.getMe().then(setPlayer).catch(() => {});
       } else {

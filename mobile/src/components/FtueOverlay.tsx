@@ -19,7 +19,8 @@ import {
   Animated,
 } from "react-native";
 import { useGameStore } from "../store/useGameStore";
-import { playersApi, Base } from "../services/api";
+import { playersApi, Base, clearAuthCache } from "../services/api";
+import { supabase } from "../services/supabase";
 import { distanceM } from "../utils/geo";
 import { bearing, arrowChar } from "../utils/bearing";
 import * as C from "../theme/colors";
@@ -34,6 +35,7 @@ export default function FtueOverlay() {
   const userLon = useGameStore((s) => s.userLon);
 
   const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [usernameError, setUsernameError] = useState("");
 
@@ -164,9 +166,18 @@ export default function FtueOverlay() {
       setUsernameError("At least 3 characters");
       return;
     }
+    if (password.length < 6) {
+      setUsernameError("Password must be at least 6 characters");
+      return;
+    }
     setSaving(true);
     setUsernameError("");
     try {
+      // Upgrade anonymous session with email + password for future sign-in
+      const email = `${name.toLowerCase()}@terra.game`;
+      const { error: updateError } = await supabase.auth.updateUser({ email, password });
+      if (updateError) throw new Error(updateError.message);
+      clearAuthCache();
       await playersApi.createAccount(name);
       const updated = await playersApi.getMe();
       setPlayer(updated);
@@ -201,6 +212,15 @@ export default function FtueOverlay() {
         }}
         autoCapitalize="none"
         maxLength={20}
+      />
+      <Text style={styles.label}>Create a password</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="6+ characters"
+        placeholderTextColor={C.NEUTRAL}
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
       />
       {usernameError ? (
         <Text style={styles.error}>{usernameError}</Text>

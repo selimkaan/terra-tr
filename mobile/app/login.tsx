@@ -1,6 +1,6 @@
 /**
- * LoginScreen — username + password auth for demo.
- * Uses Supabase email/password auth with username@terra.game convention.
+ * LoginScreen — username + password auth.
+ * Constructs a synthetic email (username@terra.game) for Supabase auth.
  */
 import React, { useState } from "react";
 import {
@@ -16,25 +16,26 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "../src/services/supabase";
-import { playersApi } from "../src/services/api";
+import { playersApi, clearAuthCache } from "../src/services/api";
 import { useGameStore } from "../src/store/useGameStore";
 
 const CITY_ID = "palo-alto-ca";
+const USERNAME_RE = /^[A-Za-z0-9_\-]{3,20}$/;
+const toEmail = (u: string) => `${u.toLowerCase()}@terra.game`;
 
 export default function LoginScreen() {
   const setPlayer = useGameStore((s) => s.setPlayer);
   const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-
   const handleSignUp = async () => {
     setError(null);
-    if (!isValidEmail(email.trim())) {
-      setError("Enter a valid email address.");
+    const name = username.trim();
+    if (!USERNAME_RE.test(name)) {
+      setError("Username: 3-20 chars, letters/numbers/underscore/dash only.");
       return;
     }
     if (password.length < 6) {
@@ -43,40 +44,25 @@ export default function LoginScreen() {
     }
     setLoading(true);
     try {
-      // Check if currently signed in as anonymous — upgrade the session instead
-      // of creating a new user (which would orphan all anonymous progress).
+      const email = toEmail(name);
       const { data: { session: currentSession } } = await supabase.auth.getSession();
       const isAnonymous = currentSession?.user?.is_anonymous ?? false;
 
       if (isAnonymous) {
-        // Upgrade anonymous session: link email+password to existing identity
-        const { data, error: updateError } = await supabase.auth.updateUser({
-          email: email.trim(),
-          password,
-        });
-        if (__DEV__) console.log("[Login] updateUser result:", JSON.stringify({ user: data.user?.id, error: updateError?.message }));
+        const { error: updateError } = await supabase.auth.updateUser({ email, password });
         if (updateError) throw new Error(updateError.message);
-
-        // Create username via the account endpoint (preserves existing player row)
-        const username = email.trim().split("@")[0];
-        const result = await playersApi.createAccount(username);
-        if (__DEV__) console.log("[Login] createAccount ok:", result);
-        const player = await playersApi.getMe();
-        setPlayer(player);
-        router.replace("/");
+        clearAuthCache();
+        await playersApi.createAccount(name);
       } else {
-        // Fresh sign-up (no existing anonymous session)
-        const { data, error: authError } = await supabase.auth.signUp({ email: email.trim(), password });
-        if (__DEV__) console.log("[Login] signUp result:", JSON.stringify({ user: data.user?.id, hasSession: !!data.session, error: authError?.message }));
+        const { data, error: authError } = await supabase.auth.signUp({ email, password });
         if (authError) throw new Error(authError.message);
-        if (!data.session) throw new Error("Check your email to confirm your account.");
-
-        const username = email.trim().split("@")[0];
-        if (__DEV__) console.log("[Login] calling register with username:", username);
-        const player = await playersApi.register(username, CITY_ID);
-        setPlayer(player);
-        router.replace("/");
+        if (!data.session) throw new Error("Account created. Please sign in.");
+        clearAuthCache();
+        await playersApi.register(name, CITY_ID);
       }
+      const player = await playersApi.getMe();
+      setPlayer(player);
+      router.replace("/");
     } catch (e: any) {
       setError(e.message ?? "Sign up failed.");
     } finally {
@@ -86,29 +72,23 @@ export default function LoginScreen() {
 
   const handleSignIn = async () => {
     setError(null);
-    if (!email.trim() || !password) {
-      setError("Enter your email and password.");
+    const name = username.trim();
+    if (!name || !password) {
+      setError("Enter your username and password.");
       return;
     }
     setLoading(true);
     try {
-      const { data, error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-      if (authError) throw new Error("Invalid email or password.");
+      const email = toEmail(name);
+      const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
+      if (authError) throw new Error("Invalid username or password.");
+      clearAuthCache();
 
       let player;
       try {
         player = await playersApi.getMe();
-        if (__DEV__) console.log("[Login] getMe ok:", player?.id);
-      } catch (getMeErr: any) {
-        if (__DEV__) console.log("[Login] getMe failed:", getMeErr.message, "— trying register");
-        const username = email.trim().split("@")[0];
-        try {
-          player = await playersApi.register(username, CITY_ID);
-          if (__DEV__) console.log("[Login] register ok:", player?.id);
-        } catch (regErr: any) {
-          if (__DEV__) console.log("[Login] register failed:", regErr.message);
-          throw regErr;
-        }
+      } catch {
+        player = await playersApi.register(name, CITY_ID);
       }
       setPlayer(player);
       router.replace("/");
@@ -127,12 +107,6 @@ export default function LoginScreen() {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Text style={styles.logo}>TERRA</Text>
         <Text style={styles.tagline}>Capture. Hold. Dominate.</Text>
-
-        <View style={styles.demoNote}>
-          <Text style={styles.demoNoteText}>
-            This is a demo login. Use any username and a password of your choice.
-          </Text>
-        </View>
 
         <View style={styles.toggle}>
           <Pressable
@@ -154,16 +128,15 @@ export default function LoginScreen() {
         </View>
 
         <View style={styles.form}>
-          <Text style={styles.label}>Email</Text>
+          <Text style={styles.label}>Username</Text>
           <TextInput
             style={styles.input}
-            value={email}
-            onChangeText={setEmail}
-            placeholder="you@example.com"
+            value={username}
+            onChangeText={setUsername}
+            placeholder="your_name"
             placeholderTextColor="#555"
             autoCapitalize="none"
             autoCorrect={false}
-            keyboardType="email-address"
           />
 
           <Text style={styles.label}>Password</Text>
@@ -171,7 +144,7 @@ export default function LoginScreen() {
             style={styles.input}
             value={password}
             onChangeText={setPassword}
-            placeholder="••••••••"
+            placeholder="6+ characters"
             placeholderTextColor="#555"
             secureTextEntry
           />
@@ -191,6 +164,12 @@ export default function LoginScreen() {
             }
           </Pressable>
         </View>
+
+        <Text style={styles.hint}>
+          {mode === "signup"
+            ? "Pick a unique username. You can change it later."
+            : "Use the username you signed up with."}
+        </Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -212,17 +191,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: "center",
     letterSpacing: 2,
-    marginBottom: 32,
+    marginBottom: 40,
   },
-  demoNote: {
-    backgroundColor: "#1A1A00",
-    borderWidth: 1,
-    borderColor: "#333300",
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 28,
-  },
-  demoNoteText: { color: "#888", fontSize: 13, textAlign: "center", lineHeight: 18 },
   toggle: {
     flexDirection: "row",
     backgroundColor: "#1A1A1A",
@@ -231,7 +201,7 @@ const styles = StyleSheet.create({
     marginBottom: 28,
   },
   toggleBtn: { flex: 1, paddingVertical: 10, alignItems: "center", borderRadius: 10 },
-  toggleActive: { backgroundColor: "#4CAF50" },
+  toggleActive: { backgroundColor: "#00E676" },
   toggleText: { color: "#666", fontSize: 15, fontWeight: "600" },
   toggleTextActive: { color: "#000" },
   form: { gap: 8 },
@@ -248,7 +218,7 @@ const styles = StyleSheet.create({
   },
   errorText: { color: "#FF5555", fontSize: 13, marginTop: 8 },
   submitBtn: {
-    backgroundColor: "#4CAF50",
+    backgroundColor: "#00E676",
     borderRadius: 12,
     paddingVertical: 16,
     alignItems: "center",
@@ -256,4 +226,10 @@ const styles = StyleSheet.create({
   },
   submitBtnDisabled: { opacity: 0.5 },
   submitText: { color: "#000", fontSize: 16, fontWeight: "700" },
+  hint: {
+    color: "#555",
+    fontSize: 12,
+    textAlign: "center",
+    marginTop: 16,
+  },
 });

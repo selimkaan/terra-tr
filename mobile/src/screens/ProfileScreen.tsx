@@ -1,9 +1,8 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert, TextInput, Modal } from "react-native";
 import { router } from "expo-router";
 import { playersApi, PlayerStats, friendsApi, battlesApi, titlesApi, awardsApi, stickersApi, Friend, Battle, TitleInfo, SeasonAward, Sticker } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
-import { supabase } from "../services/supabase";
 import * as C from "../theme/colors";
 
 // Module-level caches — persist across tab switches, cleared on logout.
@@ -14,6 +13,19 @@ let _statsCache: { playerId: string; data: PlayerStats; at: number } | null = nu
 let _friendsCache: {
   friends: Friend[]; incoming: Friend[]; outgoing: Friend[]; battles: Battle[]; at: number;
 } | null = null;
+
+const EXTRA_TTL_MS = 5 * 60 * 1000; // 5 min for titles/awards/stickers
+let _titlesCache:   { data: { titles: TitleInfo[]; current_title: string | null }; at: number } | null = null;
+let _awardsCache:   { data: SeasonAward[]; at: number } | null = null;
+let _stickersCache: { data: { stickers: Sticker[]; earned_count: number }; at: number } | null = null;
+
+export function clearProfileCaches() {
+  _statsCache = null;
+  _friendsCache = null;
+  _titlesCache = null;
+  _awardsCache = null;
+  _stickersCache = null;
+}
 
 const COLOR_PALETTE = [
   "#E53935", "#F4511E", "#F6BF26", "#33B679",
@@ -130,22 +142,46 @@ export default function ProfileScreen() {
     }
   };
 
-  // Fetch all profile data in parallel — single round of concurrent requests
+  // Fetch all profile data in parallel — uses TTL caches
   useEffect(() => {
     if (!player?.id) return;
     loadFriends();
-    setTitlesLoading(true);
-    setAwardsLoading(true);
-    setStickersLoading(true);
-    Promise.all([
-      titlesApi.available().catch(() => null),
-      awardsApi.history().catch(() => null),
-      stickersApi.list().catch(() => null),
-    ]).then(([titlesRes, awardsRes, stickersRes]) => {
-      if (titlesRes) { setTitles(titlesRes.titles); setCurrentTitle(titlesRes.current_title); }
-      if (awardsRes) { setAwards(awardsRes.awards); }
-      if (stickersRes) { setStickers(stickersRes.stickers); setEarnedCount(stickersRes.earned_count); }
-    }).finally(() => { setTitlesLoading(false); setAwardsLoading(false); setStickersLoading(false); });
+    const now = Date.now();
+
+    // Titles
+    if (_titlesCache && now - _titlesCache.at < EXTRA_TTL_MS) {
+      setTitles(_titlesCache.data.titles);
+      setCurrentTitle(_titlesCache.data.current_title);
+    } else {
+      setTitlesLoading(true);
+      titlesApi.available().then((r) => {
+        _titlesCache = { data: { titles: r.titles, current_title: r.current_title }, at: Date.now() };
+        setTitles(r.titles); setCurrentTitle(r.current_title);
+      }).catch(() => {}).finally(() => setTitlesLoading(false));
+    }
+
+    // Awards
+    if (_awardsCache && now - _awardsCache.at < EXTRA_TTL_MS) {
+      setAwards(_awardsCache.data);
+    } else {
+      setAwardsLoading(true);
+      awardsApi.history().then((r) => {
+        _awardsCache = { data: r.awards, at: Date.now() };
+        setAwards(r.awards);
+      }).catch(() => {}).finally(() => setAwardsLoading(false));
+    }
+
+    // Stickers
+    if (_stickersCache && now - _stickersCache.at < EXTRA_TTL_MS) {
+      setStickers(_stickersCache.data.stickers);
+      setEarnedCount(_stickersCache.data.earned_count);
+    } else {
+      setStickersLoading(true);
+      stickersApi.list().then((r) => {
+        _stickersCache = { data: { stickers: r.stickers, earned_count: r.earned_count }, at: Date.now() };
+        setStickers(r.stickers); setEarnedCount(r.earned_count);
+      }).catch(() => {}).finally(() => setStickersLoading(false));
+    }
   }, [player?.id]);
 
   const handleAddFriend = async () => {
@@ -204,32 +240,37 @@ export default function ProfileScreen() {
   };
 
   // Build a map of active/pending battles keyed by opposing player/team id
-  const activeBattleByOpponent = new Map<string, Battle>();
-  for (const b of battles) {
-    if (b.status !== "pending" && b.status !== "active") continue;
-    const myPart = b.participants.find((p) => p.id === b.my_participant_id);
-    for (const p of b.participants) {
-      if (p.id === b.my_participant_id) continue;
-      const key = p.player_id ?? p.team_id ?? "";
-      if (key) activeBattleByOpponent.set(key, b);
+  const activeBattleByOpponent = useMemo(() => {
+    const map = new Map<string, Battle>();
+    for (const b of battles) {
+      if (b.status !== "pending" && b.status !== "active") continue;
+      for (const p of b.participants) {
+        if (p.id === b.my_participant_id) continue;
+        const key = p.player_id ?? p.team_id ?? "";
+        if (key) map.set(key, b);
+      }
     }
-  }
+    return map;
+  }, [battles]);
 
   // W/L totals keyed by opposing player/team id
-  const recordByOpponent = new Map<string, { w: number; l: number }>();
-  for (const b of battles) {
-    if (b.status !== "completed" || !b.winner_participant_id) continue;
-    const myPart = b.participants.find((p) => p.id === b.my_participant_id);
-    const iWon = myPart?.id === b.winner_participant_id;
-    for (const p of b.participants) {
-      if (p.id === b.my_participant_id) continue;
-      const key = p.player_id ?? p.team_id ?? "";
-      if (!key) continue;
-      const rec = recordByOpponent.get(key) ?? { w: 0, l: 0 };
-      if (iWon) rec.w++; else rec.l++;
-      recordByOpponent.set(key, rec);
+  const recordByOpponent = useMemo(() => {
+    const map = new Map<string, { w: number; l: number }>();
+    for (const b of battles) {
+      if (b.status !== "completed" || !b.winner_participant_id) continue;
+      const myPart = b.participants.find((p) => p.id === b.my_participant_id);
+      const iWon = myPart?.id === b.winner_participant_id;
+      for (const p of b.participants) {
+        if (p.id === b.my_participant_id) continue;
+        const key = p.player_id ?? p.team_id ?? "";
+        if (!key) continue;
+        const rec = map.get(key) ?? { w: 0, l: 0 };
+        if (iWon) rec.w++; else rec.l++;
+        map.set(key, rec);
+      }
     }
-  }
+    return map;
+  }, [battles]);
 
   const handleEquipTitle = async (title: string) => {
     setEquipLoading(title);
@@ -241,23 +282,6 @@ export default function ProfileScreen() {
     } finally {
       setEquipLoading(null);
     }
-  };
-
-  const handleSignOut = () => {
-    Alert.alert("Sign out?", "You'll need to sign back in to access your account.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Sign Out",
-        style: "destructive",
-        onPress: async () => {
-          _statsCache = null;
-          _friendsCache = null;
-          await supabase.auth.signOut();
-          setPlayer(null);
-          router.replace("/login");
-        },
-      },
-    ]);
   };
 
   useEffect(() => {
@@ -310,8 +334,13 @@ export default function ProfileScreen() {
   return (
     <ScrollView style={styles.container}>
       <View style={styles.usernameRow}>
-        <Text style={styles.username}>{player.username ?? "Anonymous"}</Text>
-        {isPremium && <View style={styles.premiumBadge}><Text style={styles.premiumBadgeText}>PREMIUM</Text></View>}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+          <Text style={styles.username}>{player.username ?? "Anonymous"}</Text>
+          {isPremium && <View style={styles.premiumBadge}><Text style={styles.premiumBadgeText}>PREMIUM</Text></View>}
+        </View>
+        <Pressable onPress={() => router.push("/settings")} hitSlop={12}>
+          <Text style={styles.settingsIcon}>⚙️</Text>
+        </Pressable>
       </View>
       {currentTitle ? (
         <Text style={styles.equippedTitle}>"{currentTitle}"</Text>
@@ -832,52 +861,7 @@ export default function ProfileScreen() {
         </>
       )}
 
-      {/* Sign out */}
-      <Pressable style={styles.signOutBtn} onPress={handleSignOut}>
-        <Text style={styles.signOutBtnText}>Sign Out</Text>
-      </Pressable>
-
-      {/* Delete account — required by Apple App Store */}
-      <Pressable
-        style={styles.deleteBtn}
-        onPress={() => {
-          Alert.alert(
-            "Delete Account?",
-            "This will permanently delete your account, stats, and team membership. This cannot be undone.",
-            [
-              { text: "Cancel", style: "cancel" },
-              {
-                text: "Delete Forever",
-                style: "destructive",
-                onPress: async () => {
-                  try {
-                    await playersApi.deleteAccount();
-                    _statsCache = null;
-                    _friendsCache = null;
-                    await supabase.auth.signOut();
-                    setPlayer(null);
-                    router.replace("/login");
-                  } catch (e: any) {
-                    Alert.alert("Error", e.message);
-                  }
-                },
-              },
-            ],
-          );
-        }}
-      >
-        <Text style={styles.deleteBtnText}>Delete Account</Text>
-      </Pressable>
-
-      {/* How to play */}
-      <Pressable style={styles.explainerBtn} onPress={() => router.push("/explainer")}>
-        <Text style={styles.explainerBtnText}>How to play</Text>
-      </Pressable>
-
-      {/* Privacy policy */}
-      <Pressable style={styles.privacyBtn} onPress={() => router.push("/privacy")}>
-        <Text style={styles.privacyBtnText}>Privacy Policy</Text>
-      </Pressable>
+      <View style={{ height: 24 }} />
     </ScrollView>
   );
 }
@@ -886,6 +870,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.BG_PRIMARY, paddingTop: 56, paddingHorizontal: 20 },
   usernameRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 20 },
   username: { color: C.TEXT_PRIMARY, fontSize: 26, fontWeight: "800" },
+  settingsIcon: { fontSize: 24 },
   premiumBadge: { backgroundColor: C.GOLD, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
   premiumBadgeText: { color: "#000", fontSize: 10, fontWeight: "800", letterSpacing: 1 },
   premiumCard: {
@@ -990,42 +975,6 @@ const styles = StyleSheet.create({
   leagueTeamDot: { width: 12, height: 12, borderRadius: 6 },
   leagueTeamName: { color: C.TEXT_PRIMARY, fontSize: 14, fontWeight: "700" },
   leagueTeamCap:  { color: C.TEXT_SECONDARY, fontSize: 12, marginTop: 2 },
-  signOutBtn: {
-    backgroundColor: C.BG_ELEVATED,
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 8,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: C.RED_BG,
-  },
-  signOutBtnText: { color: C.RED, fontSize: 15, fontWeight: "700" },
-  deleteBtn: {
-    backgroundColor: C.BG_ELEVATED,
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 8,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: C.RED_BG,
-  },
-  deleteBtnText: { color: C.RED, fontSize: 13, fontWeight: "600", opacity: 0.7 },
-  explainerBtn: {
-    backgroundColor: C.BG_ELEVATED,
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 16,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: C.BORDER,
-  },
-  explainerBtnText: { color: C.BRAND_GREEN, fontSize: 15, fontWeight: "700" },
-  privacyBtn: {
-    alignItems: "center",
-    paddingVertical: 12,
-    marginBottom: 16,
-  },
-  privacyBtnText: { color: C.NEUTRAL, fontSize: 13 },
   // Sticker grid
   stickerGrid: {
     flexDirection: "row",

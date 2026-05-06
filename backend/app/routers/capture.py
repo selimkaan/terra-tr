@@ -27,10 +27,13 @@ Fortify rules:
 - Fortifying a TEAMMATE's base (not your own captured_by): +30 pts (FORTIFY_TEAMMATE_PTS).
 """
 
+import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, model_validator
 import httpx
+
+log = logging.getLogger("terra")
 
 from app.config import settings
 from app.database import get_db
@@ -370,7 +373,7 @@ def fortify_base(
             team_id=player["team_id"],
             fortifier_id=player["id"],
             fortifier_name=player.get("username", "A teammate"),
-            base_name=data.get("base_id", body.base_id),
+            base_name=data.get("base_name", body.base_id),
         )
 
     return {

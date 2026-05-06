@@ -3,11 +3,21 @@ import { supabase } from "./supabase";
 
 const BASE_URL = Constants.expoConfig?.extra?.apiUrl as string;
 
+// Cache the auth header for 30s to avoid N×getSession() calls per batch.
+let _authCache: { headers: Record<string, string>; at: number } | null = null;
+const AUTH_CACHE_TTL = 30_000;
+
 async function getAuthHeader(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (_authCache && now - _authCache.at < AUTH_CACHE_TTL) return _authCache.headers;
   const session = await supabase.auth.getSession();
   const token = session.data.session?.access_token;
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  _authCache = { headers, at: now };
+  return headers;
 }
+
+export function clearAuthCache() { _authCache = null; }
 
 const REQUEST_TIMEOUT_MS = 10_000; // 10s — outdoor GPS use means slow/flaky connections
 const MAX_RETRIES = 1;            // retry once on network errors (not on 4xx/5xx)

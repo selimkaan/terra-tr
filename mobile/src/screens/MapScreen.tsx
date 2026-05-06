@@ -1364,29 +1364,30 @@ export default function MapScreen() {
               circleBlur: 1.5,
             }}
           />
+          {/* KOTH crown — GL-native SymbolLayer (no bridge overhead) */}
+          <MapboxGL.SymbolLayer
+            id="bases-koth-icon"
+            filter={["==", ["get", "is_koth"], 1]}
+            style={{
+              textField: "👑",
+              textSize: ["interpolate", ["linear"], ["zoom"], 10, 8, 13, 16, 15, 22, 17, 28],
+              textAllowOverlap: true,
+              textOffset: [0, -1.2],
+            }}
+          />
+          {/* Lucky star — GL-native SymbolLayer */}
+          <MapboxGL.SymbolLayer
+            id="bases-lucky-icon"
+            filter={["==", ["get", "is_lucky"], 1]}
+            style={{
+              textField: "⭐",
+              textSize: ["interpolate", ["linear"], ["zoom"], 10, 8, 13, 16, 15, 22, 17, 28],
+              textAllowOverlap: true,
+              textOffset: [0, -1.2],
+            }}
+          />
         </MapboxGL.ShapeSource>
 
-        {/* KOTH crown and Lucky star markers — rendered as native views above circles */}
-        {bases.filter((b) => b.is_koth).map((b) => (
-          <MapboxGL.MarkerView
-            key={`koth-${b.id}`}
-            id={`koth-${b.id}`}
-            coordinate={[b.lon, b.lat]}
-            anchor={{ x: 0.5, y: 0.5 }}
-          >
-            <Text style={styles.kothMarker}>👑</Text>
-          </MapboxGL.MarkerView>
-        ))}
-        {bases.filter((b) => b.is_lucky).map((b) => (
-          <MapboxGL.MarkerView
-            key={`lucky-${b.id}`}
-            id={`lucky-${b.id}`}
-            coordinate={[b.lon, b.lat]}
-            anchor={{ x: 0.5, y: 0.5 }}
-          >
-            <Text style={styles.luckyMarker}>⭐</Text>
-          </MapboxGL.MarkerView>
-        ))}
       </MapboxGL.MapView>
 
       {hudTokens}
@@ -1777,8 +1778,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: "#FFF",
   },
-  kothMarker: { fontSize: 22, textAlign: "center" },
-  luckyMarker: { fontSize: 22, textAlign: "center" },
   navCard: {
     position: "absolute",
     top: 240,

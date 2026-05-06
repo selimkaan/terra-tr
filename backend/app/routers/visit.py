@@ -174,7 +174,6 @@ def claim_visit(
     # Daily active bonus — +25 for first action of the day
     daily_bonus = 0
     try:
-        today = datetime.now(get_city_tz(player["city_id"], db)).date().isoformat()
         daily_result = db.rpc("award_daily_active_bonus", {
             "p_player_id": player["id"],
             "p_team_id": player.get("team_id"),
