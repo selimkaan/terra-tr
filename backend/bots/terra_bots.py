@@ -42,7 +42,7 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL") or os.environ.get("supabase_url")
 ANON_KEY     = os.environ.get("SUPABASE_ANON_KEY") or os.environ.get("supabase_anon_key")
-API_BASE     = os.environ.get("TERRA_API_BASE", "http://localhost:8000")
+API_BASE     = os.environ.get("TERRA_API_BASE", "https://terra-78cy.onrender.com")
 CITY_ID      = "palo-alto-ca"
 STATE_FILE   = Path(__file__).parent / "bot_state.json"
 REPORTS_DIR  = Path(__file__).parent / "reports"

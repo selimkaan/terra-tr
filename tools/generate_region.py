@@ -166,7 +166,68 @@ TYPE_PRIORITY = {
 }
 
 MIN_SPACING_M = 200
+SCHOOL_EXCLUSION_M = 200
 MAX_BASES_PER_CELL = 500
+
+SCHOOL_QUERY_TEMPLATE = (
+    '[out:json][timeout:30];'
+    '('
+    'way["amenity"="school"]({south},{west},{north},{east});'
+    'relation["amenity"="school"]({south},{west},{north},{east});'
+    'node["amenity"="school"]({south},{west},{north},{east});'
+    ');'
+    'out center;'
+)
+
+
+def query_schools(south: float, west: float, north: float, east: float) -> list:
+    """Query Overpass for schools within bbox. Returns list of (lat, lon)."""
+    # Expand bbox by ~250m to catch schools just outside the cell boundary
+    dlat = 0.0025
+    dlon = 0.003
+    query = SCHOOL_QUERY_TEMPLATE.format(
+        south=south - dlat, west=west - dlon,
+        north=north + dlat, east=east + dlon,
+    )
+    try:
+        resp = requests.get(
+            OVERPASS_URL,
+            params={"data": query},
+            headers={"Accept": "*/*", "User-Agent": "Terra/1.0"},
+            timeout=30,
+        )
+        if resp.status_code != 200:
+            return []
+        elements = resp.json().get("elements", [])
+        schools = []
+        for el in elements:
+            if el["type"] == "node":
+                schools.append((el["lat"], el["lon"]))
+            elif "center" in el:
+                schools.append((el["center"]["lat"], el["center"]["lon"]))
+        print(f"  Found {len(schools)} schools in exclusion zone")
+        return schools
+    except Exception:
+        return []
+
+
+def filter_near_schools(candidates: list, schools: list) -> list:
+    """Remove candidates within SCHOOL_EXCLUSION_M of any school."""
+    if not schools:
+        return candidates
+    filtered = []
+    for c in candidates:
+        near_school = False
+        for slat, slon in schools:
+            if haversine_m(c["lat"], c["lon"], slat, slon) < SCHOOL_EXCLUSION_M:
+                near_school = True
+                break
+        if not near_school:
+            filtered.append(c)
+    rejected = len(candidates) - len(filtered)
+    if rejected:
+        print(f"  Rejected {rejected} candidates within {SCHOOL_EXCLUSION_M}m of a school")
+    return filtered
 
 
 def query_overpass(south: float, west: float, north: float, east: float) -> list:
@@ -416,6 +477,10 @@ def generate_region(geohash: str, db=None, season_id: str = None) -> dict:
     candidates = extract_candidates(elements)
     print(f"  {len(candidates)} named candidates after filtering")
 
+    # Exclude candidates near schools (primary, high school, etc.)
+    schools = query_schools(south, west, north, east)
+    candidates = filter_near_schools(candidates, schools)
+
     # Apply spacing
     accepted = apply_spacing(candidates)
     print(f"  {len(accepted)} bases after 200m spacing (max {MAX_BASES_PER_CELL})")
@@ -458,6 +523,8 @@ def main():
             print(f"\n[DRY RUN] Cell {cell}: ({south:.4f},{west:.4f}) to ({north:.4f},{east:.4f})")
             elements = query_overpass(south, west, north, east)
             candidates = extract_candidates(elements)
+            schools = query_schools(south, west, north, east)
+            candidates = filter_near_schools(candidates, schools)
             accepted = apply_spacing(candidates)
             print(f"  Would create {len(accepted)} bases:")
             for b in accepted[:10]:

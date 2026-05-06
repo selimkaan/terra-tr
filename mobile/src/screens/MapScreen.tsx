@@ -145,10 +145,13 @@ export default function MapScreen() {
 
   const cityId = player?.city_id ?? null;
 
-  // Real-time base ownership updates — refreshes map when any capture/fortify happens
+  // Real-time base ownership updates — refreshes map when any capture/fortify happens.
+  // Use a unique channel name per cityId to avoid "cannot add callbacks after subscribe" error
+  // when Supabase reuses the channel name during rapid re-subscriptions.
   useEffect(() => {
+    const channelName = `base_ownership_${cityId ?? "global"}_${Date.now()}`;
     const channel = supabase
-      .channel("base_ownership_changes")
+      .channel(channelName)
       .on("postgres_changes", { event: "*", schema: "public", table: "base_ownership" }, () => {
         if (realtimeDebounce.current) clearTimeout(realtimeDebounce.current);
         realtimeDebounce.current = setTimeout(() => {
@@ -1050,8 +1053,9 @@ export default function MapScreen() {
         style={styles.map}
         styleURL="mapbox://styles/mapbox/dark-v11"
         logoEnabled={true}
+        logoPosition={{ bottom: 8, right: 8 }}
         attributionEnabled={true}
-        attributionPosition={{ bottom: 8, left: 8 }}
+        attributionPosition={{ bottom: 8, right: 48 }}
       >
         {/* Camera — 3D follow mode during navigation, normal overview otherwise */}
         {navTarget && navMode3D ? (
