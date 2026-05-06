@@ -225,8 +225,9 @@ export default function MapScreen() {
     prevOwnedBaseIds.current = currentOwned;
   }, [bases, player?.id, player?.team_id]);
 
-  // Fetch bases on mount, then refresh every 30s so enemy captures update live.
+  // Fetch bases on mount and when GPS first resolves, then refresh every 5min.
   // Uses refs so the interval always reads the latest GPS coords, not the mount-time snapshot.
+  const hasCoords = userLat != null && userLon != null;
   useEffect(() => {
     const fetchBases = () => {
       const lat = latRef.current;
@@ -240,7 +241,7 @@ export default function MapScreen() {
     fetchBases();
     const interval = setInterval(fetchBases, 300_000); // 5min fallback; realtime handles fast updates
     return () => clearInterval(interval);
-  }, [cityId]);
+  }, [cityId, hasCoords]);
 
   const handleStartCapture = useCallback(async (base: Base) => {
     if (!userLat || !userLon) return;
@@ -1029,16 +1030,16 @@ export default function MapScreen() {
         id: b.id,
         name: b.name,
         color: b.team_color ?? NEUTRAL_COLOR,
-        is_stronghold: b.is_stronghold,
-        in_corridor: corridorBaseIds.has(b.id),
+        is_stronghold: b.is_stronghold ? 1 : 0,
+        in_corridor: corridorBaseIds.has(b.id) ? 1 : 0,
         corridor_size: allTeamsCorridorMap.get(b.id)?.size ?? 0,
-        is_ghost: b.is_ghost ?? false,
-        is_lucky: b.is_lucky ?? false,
-        is_koth: b.is_koth ?? false,
-        has_bounty: b.has_bounty ?? false,
+        is_ghost: (b.is_ghost ?? false) ? 1 : 0,
+        is_lucky: (b.is_lucky ?? false) ? 1 : 0,
+        is_koth: (b.is_koth ?? false) ? 1 : 0,
+        has_bounty: (b.has_bounty ?? false) ? 1 : 0,
         consecutive_days: b.consecutive_days ?? 0,
-        is_owned: (player?.team_id && b.team_id === player.team_id) || b.captured_by === player?.id,
-        is_lost: lostBaseIds.has(b.id),
+        is_owned: ((player?.team_id && b.team_id === player.team_id) || b.captured_by === player?.id) ? 1 : 0,
+        is_lost: lostBaseIds.has(b.id) ? 1 : 0,
       },
     })),
   }), [bases, corridorBaseIds, allTeamsCorridorMap, player?.team_id, player?.id, lostBaseIds]);
@@ -1272,7 +1273,7 @@ export default function MapScreen() {
         >
           <MapboxGL.CircleLayer
             id="bases-stronghold-ring"
-            filter={["==", ["get", "is_stronghold"], true]}
+            filter={["==", ["get", "is_stronghold"], 1]}
             style={{
               circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 4, 13, 14, 15, 22, 17, 28],
               circleColor: "#FFD700",
@@ -1282,7 +1283,7 @@ export default function MapScreen() {
           {/* Corridor membership ring — color/size matches corridor tier */}
           <MapboxGL.CircleLayer
             id="bases-corridor-ring"
-            filter={["==", ["get", "in_corridor"], true]}
+            filter={["==", ["get", "in_corridor"], 1]}
             style={{
               circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 3, 13, 13, 15, 20, 17, 26],
               circleColor: ["case", [">=", ["get", "corridor_size"], 4], "#FFD700", ["==", ["get", "corridor_size"], 3], "#FF9800", "#FFFFFF"],
@@ -1297,7 +1298,7 @@ export default function MapScreen() {
           <MapboxGL.CircleLayer
             id="bases-progress-ring"
             filter={["all",
-              ["==", ["get", "is_owned"], true],
+              ["==", ["get", "is_owned"], 1],
               [">", ["get", "consecutive_days"], 0],
               ["<", ["get", "consecutive_days"], 7],
             ]}
@@ -1322,16 +1323,16 @@ export default function MapScreen() {
               circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 2, 13, 10, 15, 16, 17, 20],
               circleColor: ["get", "color"],
               // Ghost bases render at low opacity; all others at full opacity.
-              circleOpacity: ["case", ["==", ["get", "is_ghost"], true], 0.4, 0.92],
+              circleOpacity: ["case", ["==", ["get", "is_ghost"], 1], 0.4, 0.92],
               circleStrokeWidth: ["interpolate", ["linear"], ["zoom"], 10, 0.5, 14, 1.5, 16, 2],
               circleStrokeColor: "#FFFFFF",
-              circleStrokeOpacity: ["case", ["==", ["get", "is_ghost"], true], 0.15, 0.6],
+              circleStrokeOpacity: ["case", ["==", ["get", "is_ghost"], 1], 0.15, 0.6],
             }}
           />
           {/* Lucky base pulsing glow — larger, lower opacity star-yellow ring */}
           <MapboxGL.CircleLayer
             id="bases-lucky-glow"
-            filter={["==", ["get", "is_lucky"], true]}
+            filter={["==", ["get", "is_lucky"], 1]}
             style={{
               circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 6, 13, 18, 15, 26, 17, 32],
               circleColor: "#FFD700",
@@ -1342,7 +1343,7 @@ export default function MapScreen() {
           {/* Bounty base indicator — red accent ring */}
           <MapboxGL.CircleLayer
             id="bases-bounty-ring"
-            filter={["==", ["get", "has_bounty"], true]}
+            filter={["==", ["get", "has_bounty"], 1]}
             style={{
               circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 5, 13, 16, 15, 24, 17, 30],
               circleColor: "transparent",
@@ -1355,7 +1356,7 @@ export default function MapScreen() {
           {/* Lost base alert — red pulse for bases taken since last session */}
           <MapboxGL.CircleLayer
             id="bases-lost-pulse"
-            filter={["==", ["get", "is_lost"], true]}
+            filter={["==", ["get", "is_lost"], 1]}
             style={{
               circleRadius: ["interpolate", ["linear"], ["zoom"], 10, 8, 13, 22, 15, 30, 17, 36],
               circleColor: "#FF0000",

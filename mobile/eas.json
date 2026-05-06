@@ -55,6 +55,7 @@
     "production": {
       "ios": {
         "appleId": "ahmetutkuakbiyik@gmail.com",
+        "ascAppId": "6766649876",
         "appleTeamId": "THTNW5ZR28"
       },
       "android": {

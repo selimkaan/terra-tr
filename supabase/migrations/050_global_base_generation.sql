@@ -62,7 +62,7 @@ CREATE INDEX IF NOT EXISTS idx_bases_geohash4 ON bases(geohash4);
 -- Drop and recreate the check constraint to add new types
 ALTER TABLE bases DROP CONSTRAINT IF EXISTS bases_type_check;
 ALTER TABLE bases ADD CONSTRAINT bases_type_check
-  CHECK (type IN ('park', 'garden', 'pedestrian', 'footway', 'path', 'marketplace', 'pitch'));
+  CHECK (type IN ('park', 'garden', 'pedestrian', 'footway', 'path', 'marketplace', 'pitch', 'trail', 'transit'));
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -140,7 +140,6 @@ LANGUAGE sql STABLE AS $$
     COALESCE(bo.is_ghost, FALSE),
     EXISTS(
       SELECT 1 FROM lucky_bases lb
-      JOIN seasons s ON s.id = lb.season_id AND s.ended_at IS NULL
       WHERE lb.base_id = b.id AND lb.active_date = CURRENT_DATE AND lb.claimed_by IS NULL
     ) AS is_lucky,
     EXISTS(
