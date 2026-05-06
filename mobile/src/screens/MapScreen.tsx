@@ -58,7 +58,8 @@ function distM(a: Base, b: Base): number {
 }
 
 function corridorMult(size: number): number {
-  return size >= 4 ? 2.00 : size === 3 ? 1.60 : size === 2 ? 1.25 : 1.0;
+  // Must match server: team_corridor_multipliers / solo_corridor_multipliers (migration 051)
+  return size >= 5 ? 1.35 : size === 4 ? 1.25 : size === 3 ? 1.20 : size === 2 ? 1.10 : 1.0;
 }
 
 function daysLeftInSeason(): number {
@@ -402,7 +403,7 @@ export default function MapScreen() {
     if (playerBases.length === 0) return 0;
     const total = playerBases.reduce((sum, b) => {
       const mult = teamCorridorMap.get(b.id)?.mult ?? 1.0;
-      return sum + (mult * 2 + (b.consecutive_days ?? 0));
+      return sum + (mult * 2 + Math.min(b.consecutive_days ?? 0, 7));
     }, 0);
     return Math.round(total);
   }, [bases, player?.id, teamCorridorMap]);

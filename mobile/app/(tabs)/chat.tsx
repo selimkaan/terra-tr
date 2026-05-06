@@ -36,7 +36,13 @@ export default function ChatScreen() {
           filter: `team_id=eq.${player.team_id}`,
         },
         (payload) => {
-          setMessages((prev) => [...prev, payload.new as ChatMessage]);
+          const msg = payload.new as ChatMessage;
+          // Realtime CDC doesn't include the joined players(username),
+          // so inject it for the current user or mark for display.
+          if (!msg.players && msg.player_id === player?.id) {
+            msg.players = { username: player.username ?? "You" };
+          }
+          setMessages((prev) => [...prev, msg]);
           listRef.current?.scrollToEnd({ animated: true });
         }
       )

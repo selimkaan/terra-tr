@@ -213,10 +213,23 @@ def player_leaderboard(
     players_list = list(payload["players"])
     own_id = player["id"]
     if not any(p["id"] == own_id for p in players_list):
+        # Fetch team info if the player is on a team
+        team_name, team_color = None, None
+        if player.get("team_id"):
+            t = db.table("teams").select("name, color").eq("id", player["team_id"]).maybe_single().execute()
+            if t.data:
+                team_name, team_color = t.data["name"], t.data["color"]
         players_list = players_list + [{
             "id": player["id"],
             "username": player.get("username"),
-            "season_points": player["season_points"],
+            "season_points": player.get("season_points", 0),
+            "total_points": player.get("total_points", 0),
+            "xp": player.get("xp", 0),
+            "team_id": player.get("team_id"),
+            "team_name": team_name,
+            "team_color": team_color,
+            "bases_held": 0,
+            "pts_per_hour": 0,
             "trophy_count": 0,
             "own_player": True,
         }]
