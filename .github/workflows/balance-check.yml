@@ -1,0 +1,30 @@
+name: Balance Check
+
+on:
+  push:
+    paths:
+      - 'tools/balance_sim.py'
+      - 'backend/app/config.py'
+      - 'backend/app/corridor.py'
+      - 'backend/app/routers/capture.py'
+      - 'backend/app/routers/visit.py'
+      - 'supabase/migrations/**'
+  pull_request:
+    paths:
+      - 'tools/balance_sim.py'
+      - 'backend/app/config.py'
+      - 'backend/app/corridor.py'
+      - 'backend/app/routers/capture.py'
+      - 'backend/app/routers/visit.py'
+      - 'supabase/migrations/**'
+
+jobs:
+  balance-sim:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run balance simulation
+        run: python tools/balance_sim.py --verbose
