@@ -30,8 +30,6 @@ const errStyles = StyleSheet.create({
   buttonText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
 });
 
-// Register background task at module scope — must happen before any component mounts.
-import "../src/tasks/backgroundLocation";
 
 const FALLBACK_CITY = "palo-alto-ca";
 

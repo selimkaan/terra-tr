@@ -48,7 +48,7 @@ behind trailing foot. Side 3/4 view. Green chevron on chest visible.
 ```
 
 **Export:** 1024x1024, 512x512
-**Usage:** Walk tracker widget, background location active indicator
+**Usage:** Capture run planner, loading states
 
 ---
 

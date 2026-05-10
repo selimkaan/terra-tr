@@ -32,7 +32,7 @@ const RESETS = [
 const CARRIES_OVER = [
   "XP level and all-time experience",
   "All-time capture count",
-  "Total distance walked",
+  "Total points earned",
   "Trophy cabinet (District Champions, Most Efficient)",
   "Best corridor record",
   "Longest stronghold record",

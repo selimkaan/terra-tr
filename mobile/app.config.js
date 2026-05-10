@@ -17,11 +17,8 @@ export default {
       supportsTablet: false,
       bundleIdentifier: "com.terra.game",
       infoPlist: {
-        NSLocationAlwaysAndWhenInUseUsageDescription:
-          "Terra uses your location to detect nearby bases and track movement during captures.",
         NSLocationWhenInUseUsageDescription:
           "Terra uses your location to show nearby bases on the map.",
-        UIBackgroundModes: ["location", "fetch"],
         ITSAppUsesNonExemptEncryption: false,
       },
     },
@@ -34,8 +31,6 @@ export default {
       permissions: [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION",
-"RECEIVE_BOOT_COMPLETED",
         "VIBRATE",
       ],
     },
@@ -43,10 +38,10 @@ export default {
       [
         "expo-location",
         {
-          locationAlwaysAndWhenInUsePermission:
-            "Terra uses your location to detect nearby bases.",
-          isIosBackgroundLocationEnabled: true,
-          isAndroidBackgroundLocationEnabled: true,
+          locationWhenInUsePermission:
+            "Terra uses your location to show nearby bases on the map.",
+          isIosBackgroundLocationEnabled: false,
+          isAndroidBackgroundLocationEnabled: false,
         },
       ],
       [

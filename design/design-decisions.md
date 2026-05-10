@@ -1,6 +1,6 @@
 # Terra — Design Decisions
 
-_Last updated: 2026-04-29_
+_Last updated: 2026-05-09_
 _Status: Active_
 
 ---
@@ -9,8 +9,8 @@ _Status: Active_
 
 **Mobile: React Native (Expo)**
 - Same stack as walkie-journalie — shared knowledge, proven GPS/sensor setup
-- Expo Location: background tracking with geofencing (base radius triggers)
-- Expo Notifications: squad alert push system
+- Expo Location: foreground-only tracking (see §20)
+- Expo Notifications: push notifications for base alerts and morning summary
 - EAS Build: cross-platform iOS + Android
 
 **Maps: Mapbox**
@@ -456,7 +456,7 @@ Two separate leaderboards, both district-scoped (5km radius).
 | Points this season | Resets monthly |
 | Points last season | Previous month snapshot |
 | Total bases captured (all-time) | Never resets |
-| Total distance walked in captures | GPS distance during active capture windows, never resets |
+| ~~Total distance walked~~ | Removed — see §20 |
 | Longest stronghold contributed to | Consecutive days, all-time best |
 | Best corridor length | Most connected bases held simultaneously |
 | Season trophies | All monthly badges earned |
@@ -534,3 +534,44 @@ When a team achieves a notable event, the app generates a **shareable card** —
 - One tap opens native iOS/Android share sheet
 - Player chooses destination (Instagram, WhatsApp, etc.) — Terra never posts on their behalf
 - No tracking of whether they shared or not
+
+---
+
+## 20. Foreground-Only Location Tracking
+
+**No background GPS tracking.** The app only tracks location while the player has it open.
+
+### Rationale
+
+- **No confusion** — players should not earn points, trigger visits, or have game events happen when they are not actively playing
+- **No battery drain** — background GPS is the #1 battery complaint in location-based games
+- **No privacy friction** — no "always allow location" prompt; "while using" is sufficient
+- **Simpler mental model** — app open = playing, app closed = not playing
+
+### What Still Works Without Background Tracking
+
+| Feature | How it works |
+|---------|-------------|
+| Passive hourly points on held bases | Server-side cron job — no GPS needed |
+| Morning summary push notification | Server queries DB at 07:45 — no GPS needed |
+| Base attack alerts | Triggered by the attacker's action, pushed to defender — no GPS needed |
+| Capture | Requires tapping a button — app is open by definition |
+| Visit bonus | Walk to a base with app open, claim it |
+| Squad presence on map | Broadcast while app is open; offline indicator when closed |
+
+### What Is Removed
+
+- Background location task and "always" permission request
+- Visit ticking while phone is in pocket
+- Auto-capture/fortify while screen is off
+- Step counting / walk distance tracking (removed entirely — see below)
+
+### Distance Tracking — Removed
+
+Walking distance (`distance_walked_m`) is removed from the game entirely. No distance-based stickers, titles, or profile stats. The game rewards *actions* (captures, visits, corridor building), not raw movement.
+
+### Permission Model
+
+- Request **foreground location only** (`requestForegroundPermissionsAsync`)
+- Never request background/always permission
+- Foreground tracking: high accuracy (5m / 2s) for map and proximity detection

@@ -102,7 +102,7 @@ Each pose is a standalone illustration, exported as PNG with transparent backgro
 | ID | Pose Name | Description | Usage |
 |----|-----------|-------------|-------|
 | P01 | **Standing Idle** | Front-facing, slight smile, arms relaxed at sides, weight on both feet. Neutral happy expression. | App icon base, default avatar, fallback |
-| P02 | **Walking** | Mid-stride, left foot forward, right arm swinging. Slight forward lean. Determined expression. | Background location indicator, walk tracker |
+| P02 | **Walking** | Mid-stride, left foot forward, right arm swinging. Slight forward lean. Determined expression. | Capture run planner, loading states |
 | P03 | **Capturing** | Right arm raised high planting a flag (flag = team color). Left foot stepping onto a glowing green circle (base). Eyes focused, slight grin. | Capture success animation, share card |
 | P04 | **Victory Fist Pump** | Both fists raised overhead. Eyes squeezed shut with joy. Jumping slightly (feet off ground, small shadow below). Tail pointing straight up. | Achievement unlocked, season win, sticker |
 | P05 | **Defending** | Wide stance, arms crossed over chest. Slight frown, narrowed eyes. Backpack has a shield icon overlay. | Fortify confirmation, base defense alert |

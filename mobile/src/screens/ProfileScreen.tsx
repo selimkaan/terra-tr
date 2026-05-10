@@ -424,7 +424,6 @@ export default function ProfileScreen() {
           { label: "All-time captures", val: stats ? stats.all_time_captures : "—" },
           { label: "Season points", val: player.season_points.toLocaleString() },
           { label: "Total points", val: player.total_points.toLocaleString() },
-          { label: "Distance walked", val: stats ? `${(stats.distance_walked_m / 1000).toFixed(1)} km` : "—" },
         ].map((s) => (
           <View key={s.label} style={styles.statCard}>
             <Text style={styles.statVal}>{s.val}</Text>
@@ -731,7 +730,6 @@ export default function ProfileScreen() {
                     !s.earned && styles.stickerIconLocked,
                   ]}>
                     {s.category === "capture"   ? (s.earned ? "\u2694" : "\u2694") :
-                     s.category === "walking"   ? "\u{1F6B6}" :
                      s.category === "defense"   ? "\u{1F6E1}" :
                      s.category === "social"    ? "\u{1F91D}" :
                      s.category === "territory" ? "\u{1F3F4}" :

@@ -28,7 +28,7 @@ City-scale GPS territory war game. Real city landmarks as bases. User-created ne
 | Database | Supabase (PostgreSQL + PostGIS) |
 | Real-time | Supabase Realtime |
 | Maps | Mapbox |
-| Location | Expo Location (background GPS tracking) |
+| Location | Expo Location (foreground-only) |
 | Auth | Supabase Auth |
 | Storage | Supabase Storage |
 | Build | Expo EAS |
@@ -84,7 +84,7 @@ terra/
 
 ## Key Systems (build in this order)
 
-1. **GPS presence layer** — background location tracking, base radius detection (~30m), 5km district map
+1. **GPS presence layer** — foreground-only location tracking, base radius detection (~30m), 5km district map
 2. **Capture loop** — instant proximity capture; be within 30m and tap capture
 3. **Team system** — user-created, name + color, 1.5km GPS check at join, max 5 players, team chat
 4. **Points & scoring** — hourly passive tick, capture/retake bonuses, corridor bonus, visit bonus, capture tokens
@@ -92,7 +92,6 @@ terra/
 6. **Season system** — monthly reset on 1st, monthly trophies, personal XP + achievements never reset
 7. **FTUE** — map orientation + one guided capture + hand-off, no account required before first capture
 8. **Shareable moments** — notable event cards generated locally, one-tap native share sheet
-9. **Health layer instrumentation** — analytics tracking health proxy metrics invisibly
 
 ---
 
@@ -124,7 +123,7 @@ See `design/design-decisions.md` for full rationale. Summary:
 - **Team chat** — text only, last 50 messages, 7-day retention, system messages for game events ✅
 - **Season = month** — resets 1st of month; top team gets District Champions trophy; permanent on every team member's profile ✅
 - **Leaderboards** — team (total pts) + personal (individual pts); both 5km district-scoped; monthly reset ✅
-- **Personal stats** — XP level, all-time captures, distance walked, best corridor, longest stronghold, trophy history ✅
+- **Personal stats** — XP level, all-time captures, best corridor, longest stronghold, trophy history ✅
 - **FTUE** — map tooltip → highlighted nearest base → guided capture → completion message → normal play; account created after first capture ✅
 - **District visibility** — 5km radius for all district mechanics (map, leaderboard, morning summary) ✅
 - **Shareable moments** — auto-generated card on notable events; locally generated; one-tap native share ✅
@@ -135,6 +134,7 @@ See `design/design-decisions.md` for full rationale. Summary:
 - **Territory visit bonus** — visit any held base (30m radius) = +1 pt/hr while in range, repeatable ~hourly; owners can visit their own base; max 3 unique bases per player per day ✅
 - **Stronghold marker** — base held 7 consecutive days gets visual upgrade; visible to all; enemies earn +20 pts bonus for capturing it ✅
 - **District standings** — weekly top-5 leaderboard within 5km radius; resets Monday; no global leaderboard ✅
+- **Foreground-only tracking** — no background GPS; app open = playing, app closed = not playing; passive points and notifications are server-side ✅
 
 ## Open Questions
 

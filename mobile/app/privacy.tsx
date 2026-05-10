@@ -21,9 +21,10 @@ export default function PrivacyPolicyScreen() {
 
       <Section title="Data We Collect">
         <BulletItem label="Location">
-          Your device's GPS coordinates while the app is in use, including in the
-          background, to detect when you are near a game base. Location is used
-          solely for gameplay and is never sold to third parties.
+          Your device's GPS coordinates while the app is open and in the
+          foreground to detect when you are near a game base. Terra does not
+          track your location in the background. Location is used solely for
+          gameplay and is never sold to third parties.
         </BulletItem>
         <BulletItem label="Username">
           If you create an account, you choose a username that is visible to other

@@ -14,8 +14,6 @@ TITLE_THRESHOLDS = {
     "Ghost":            {"stat": "longest_hold_days", "min": 30},
     "Iron Wall":        {"stat": "fortifications",    "min": 200},
     "Conqueror":        {"stat": "all_time_captures", "min": 500},
-    "Marathon Runner":  {"stat": "distance_walked_m", "min": 100_000},
-    "Ultramarathon":    {"stat": "distance_walked_m", "min": 500_000},
 }
 
 
@@ -39,7 +37,6 @@ def available_titles(
 
     stats = {
         "all_time_captures": player.get("all_time_captures", 0),
-        "distance_walked_m": player.get("distance_walked_m", 0),
         "fortifications":    fort_count,
         "longest_hold_days": longest_hold,
     }

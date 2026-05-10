@@ -104,7 +104,7 @@ const SECTIONS: Section[] = [
   {
     icon: "🏆",
     title: "Season & Trophies",
-    body: "Each month is a season. On the 1st, all bases reset to neutral and season points reset to zero. The top team earns the District Champions trophy — a permanent badge on every team member's profile.\n\nEnd-of-season awards: most captures, longest hold, biggest corridor, most distance walked, most fortifications.\n\nKing of the Hill bases are re-rolled each season. Total points and personal achievements never reset.",
+    body: "Each month is a season. On the 1st, all bases reset to neutral and season points reset to zero. The top team earns the District Champions trophy — a permanent badge on every team member's profile.\n\nEnd-of-season awards: most captures, longest hold, biggest corridor, most fortifications.\n\nKing of the Hill bases are re-rolled each season. Total points and personal achievements never reset.",
   },
 ];
 

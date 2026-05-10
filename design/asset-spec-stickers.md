@@ -55,16 +55,6 @@ Each sticker features Taro in a pose related to the achievement, with a themed b
 | S06 | Centurion | Gold | P11 (Trophy) with laurel wreath border | 100 total captures |
 | S07 | Five Hundred Club | Emerald | P11 (Trophy) with emerald particles | 500 total captures |
 
-### Walking Milestones
-
-| ID | Name | Tier | Taro Pose | Unlock Condition |
-|----|------|------|-----------|------------------|
-| S08 | First Steps | Bronze | P02 (Walking) | Walk 1 km total |
-| S09 | 5K Runner | Bronze | P02 (Walking) with "5K" badge | Walk 5 km total |
-| S10 | Ten Klicks | Silver | P12 (Running) | Walk 10 km total |
-| S11 | Marathon | Gold | P12 (Running) with medal | Walk 42 km total |
-| S12 | Century Walk | Emerald | P02 (Walking) with trail of footprints | Walk 100 km total |
-
 ### Streak & Defense
 
 | ID | Name | Tier | Taro Pose | Unlock Condition |
@@ -156,7 +146,7 @@ Flat vector, clean outlines, transparent background outside badge. 512x512px.
 ```
 sticker-{id}-{name_slug}.png
 sticker-s01-first-blood.png
-sticker-s11-marathon.png
+sticker-s13-fortifier.png
 sticker-s32-undefeated.png
 ```
 

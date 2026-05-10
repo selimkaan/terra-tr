@@ -282,7 +282,6 @@ export interface Player {
 
 export interface PlayerStats extends Player {
   all_time_captures: number;
-  distance_walked_m: number;
   trophies: Trophy[];
 }
 
