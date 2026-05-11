@@ -2,6 +2,7 @@
 Admin endpoints — base approval, spoofing review.
 Protected by service role (no public access).
 """
+import hmac
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Header
 from app.config import settings
@@ -10,9 +11,12 @@ from app.database import get_db
 router = APIRouter()
 log = logging.getLogger("terra.admin")
 
+# Use a dedicated admin secret if configured, otherwise fall back to the service key.
+_ADMIN_KEY = settings.admin_secret or settings.supabase_service_key
+
 
 def require_admin(x_admin_key: str = Header(...)):
-    if x_admin_key != settings.supabase_service_key:
+    if not hmac.compare_digest(x_admin_key, _ADMIN_KEY):
         raise HTTPException(status_code=403, detail="Admin access required")
 
 

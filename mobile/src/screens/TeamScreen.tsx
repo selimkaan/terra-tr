@@ -49,13 +49,12 @@ export default function TeamScreen() {
       Alert.alert("Enter a team name");
       return;
     }
-    const loc = useGameStore.getState();
-    if (!loc.userLat || !loc.userLon || !player?.city_id) {
+    if (!player?.city_id) {
       Alert.alert("Location needed", "Enable location to create a team");
       return;
     }
     try {
-      const t = await teamsApi.create(newTeamName.trim(), newTeamColor, player.city_id, loc.userLat, loc.userLon);
+      const t = await teamsApi.create(newTeamName.trim(), newTeamColor, player.city_id);
       setTeam(t);
       setShowCreate(false);
     } catch (e: any) {

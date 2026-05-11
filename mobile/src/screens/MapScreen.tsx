@@ -56,8 +56,8 @@ function distM(a: Base, b: Base): number {
 }
 
 function corridorMult(size: number): number {
-  // Must match server: team_corridor_multipliers / solo_corridor_multipliers (migration 051)
-  return size >= 5 ? 1.35 : size === 4 ? 1.25 : size === 3 ? 1.20 : size === 2 ? 1.10 : 1.0;
+  // Must match server: team_corridor_multipliers / solo_corridor_multipliers (migration 054)
+  return size >= 5 ? 2.00 : size === 4 ? 1.75 : size === 3 ? 1.50 : size === 2 ? 1.25 : 1.0;
 }
 
 function daysLeftInSeason(): number {
@@ -148,7 +148,12 @@ export default function MapScreen() {
     const channelName = `base_ownership_${cityId ?? "global"}_${Date.now()}`;
     const channel = supabase
       .channel(channelName)
-      .on("postgres_changes", { event: "*", schema: "public", table: "base_ownership" }, () => {
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "base_ownership",
+        ...(cityId ? { filter: `city_id=eq.${cityId}` } : {}),
+      }, () => {
         if (realtimeDebounce.current) clearTimeout(realtimeDebounce.current);
         realtimeDebounce.current = setTimeout(() => {
           const lat = latRef.current;

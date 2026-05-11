@@ -54,8 +54,10 @@ CAPTURE_RADIUS_M = 30
 
 
 def corridor_mult(size: int) -> float:
-    if size >= 4: return 2.00
-    if size == 3: return 1.60
+    """Must match migration 054 corridor multiplier tiers."""
+    if size >= 5: return 2.00
+    if size == 4: return 1.75
+    if size == 3: return 1.50
     if size == 2: return 1.25
     return 1.0
 

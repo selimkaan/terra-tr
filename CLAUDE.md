@@ -118,7 +118,7 @@ See `design/design-decisions.md` for full rationale. Summary:
 - **Sleep tracking** — removed ✅
 - **GPS anti-spoofing** — layered detection (device + speed gate + community) ✅
 - **Team formation** — user-created, name + color only (no factions), 1.5km GPS check at join time, playable as team of 1 from day one, max 5 players, diminishing returns 1.0×–2.2× ✅
-- **Competitive balance** — 5 capture tokens/day flat, corridor bonus (+10–35% passive on connected bases, applies to solo players too) ✅
+- **Competitive balance** — 5 capture tokens/day flat, corridor bonus (+25–100% passive on connected bases, applies to solo players too) ✅
 - **Capture** — instant on proximity; be within 30m during 08:00–20:00 and tap capture ✅
 - **Team chat** — text only, last 50 messages, 7-day retention, system messages for game events ✅
 - **Season = month** — resets 1st of month; top team gets District Champions trophy; permanent on every team member's profile ✅

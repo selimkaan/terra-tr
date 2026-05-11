@@ -54,6 +54,8 @@ async function request<T>(
       if (!res.ok) {
         const text = await res.text();
         if (__DEV__) console.log("[API]", method, path, "→", res.status, text);
+        // Clear stale auth cache on 401 so next request gets a fresh token
+        if (res.status === 401) clearAuthCache();
         let err: any = {};
         try { err = JSON.parse(text); } catch {}
         throw new Error(err.detail || text || `HTTP ${res.status}`);
@@ -107,8 +109,8 @@ export const captureApi = {
 
 // ── Teams ────────────────────────────────────────────────────────────────────
 export const teamsApi = {
-  create: (name: string, color: string, cityId: string, lat: number, lon: number) =>
-    request<Team>("POST", "/v1/teams", { name, color, city_id: cityId, lat, lon }),
+  create: (name: string, color: string, cityId: string) =>
+    request<Team>("POST", "/v1/teams", { name, color, city_id: cityId }),
   get: (teamId: string) => request<TeamDetail>("GET", `/v1/teams/${teamId}`),
   requestJoin: (teamId: string, lat: number, lon: number) =>
     request<{ request_id: string; status: string }>("POST", `/v1/teams/${teamId}/join`, { team_id: teamId, lat, lon }),

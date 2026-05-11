@@ -371,7 +371,7 @@ export default function ProfileScreen() {
             {"🔒  Auto-fortify — walk within 30 m of any base you own or your team holds and it fortifies automatically. Keeps your streak alive without lifting a finger."}
           </Text>
           <Text style={styles.premiumFeature}>
-            {"🦶  Auto-visit — walk within 30 m of any held base and your visit starts automatically. Earn +10 pts on arrival, then +1 pt/hr while you stay."}
+            {"🦶  Auto-visit — walk within 30 m of any held base and your visit starts automatically. Earn +10 pts on arrival, then +3 pts/hr while you stay."}
           </Text>
           <Text style={styles.premiumFeature}>
             {"🪙  Unlimited capture tokens — no daily cap, capture as many bases as you can reach."}

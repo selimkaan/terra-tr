@@ -50,18 +50,22 @@ export default function RootLayout() {
 
   useEffect(() => {
     const init = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        // Returning user — load their saved player
-        playersApi.getMe().then(setPlayer).catch(() => {});
-      } else {
-        // No account yet — detect city then bootstrap anonymously
-        const { data: anonData } = await supabase.auth.signInAnonymously();
-        if (anonData.session) {
-          const cityId = await detectCityId();
-          await playersApi.bootstrap(cityId).catch(() => {});
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session) {
+          // Returning user — load their saved player
           playersApi.getMe().then(setPlayer).catch(() => {});
+        } else {
+          // No account yet — detect city then bootstrap anonymously
+          const { data: anonData } = await supabase.auth.signInAnonymously();
+          if (anonData.session) {
+            const cityId = await detectCityId();
+            await playersApi.bootstrap(cityId).catch(() => {});
+            playersApi.getMe().then(setPlayer).catch(() => {});
+          }
         }
+      } catch (e) {
+        console.error("App init failed:", e);
       }
     };
 

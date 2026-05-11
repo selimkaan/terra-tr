@@ -1,6 +1,7 @@
 /**
  * LoginScreen — username + password auth.
  * Constructs a synthetic email (username@terra.game) for Supabase auth.
+ * Includes age gate (13+) before signup per COPPA/GDPR requirements.
  */
 import React, { useState } from "react";
 import {
@@ -13,13 +14,13 @@ import {
   Platform,
   ActivityIndicator,
   ScrollView,
+  Linking,
 } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "../src/services/supabase";
 import { playersApi, clearAuthCache } from "../src/services/api";
 import { useGameStore } from "../src/store/useGameStore";
 
-const CITY_ID = "palo-alto-ca";
 const USERNAME_RE = /^[A-Za-z0-9_\-]{3,20}$/;
 const toEmail = (u: string) => `${u.toLowerCase()}@terra.game`;
 
@@ -30,9 +31,14 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
 
   const handleSignUp = async () => {
     setError(null);
+    if (!ageConfirmed) {
+      setError("You must confirm you are 13 or older to create an account.");
+      return;
+    }
     const name = username.trim();
     if (!USERNAME_RE.test(name)) {
       setError("Username: 3-20 chars, letters/numbers/underscore/dash only.");
@@ -58,7 +64,10 @@ export default function LoginScreen() {
         if (authError) throw new Error(authError.message);
         if (!data.session) throw new Error("Account created. Please sign in.");
         clearAuthCache();
-        await playersApi.register(name, CITY_ID);
+        // Use the player's detected city, not a hardcoded one
+        const player = useGameStore.getState().player;
+        const cityId = player?.city_id ?? "palo-alto-ca";
+        await playersApi.register(name, cityId);
       }
       const player = await playersApi.getMe();
       setPlayer(player);
@@ -88,7 +97,10 @@ export default function LoginScreen() {
       try {
         player = await playersApi.getMe();
       } catch {
-        player = await playersApi.register(name, CITY_ID);
+        // Player record doesn't exist yet — use detected city
+        const existing = useGameStore.getState().player;
+        const cityId = existing?.city_id ?? "palo-alto-ca";
+        player = await playersApi.register(name, cityId);
       }
       setPlayer(player);
       router.replace("/");
@@ -149,6 +161,24 @@ export default function LoginScreen() {
             secureTextEntry
           />
 
+          {/* Age gate — signup only */}
+          {mode === "signup" && (
+            <Pressable
+              style={styles.ageRow}
+              onPress={() => setAgeConfirmed(!ageConfirmed)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: ageConfirmed }}
+              accessibilityLabel="I am 13 years or older"
+            >
+              <View style={[styles.checkbox, ageConfirmed && styles.checkboxChecked]}>
+                {ageConfirmed && <Text style={styles.checkmark}>✓</Text>}
+              </View>
+              <Text style={styles.ageText}>
+                I am 13 years or older
+              </Text>
+            </Pressable>
+          )}
+
           {error && <Text style={styles.errorText}>{error}</Text>}
 
           <Pressable
@@ -164,6 +194,13 @@ export default function LoginScreen() {
             }
           </Pressable>
         </View>
+
+        {/* Privacy policy link */}
+        <Pressable onPress={() => router.push("/privacy")} style={styles.privacyLink}>
+          <Text style={styles.privacyText}>
+            By continuing, you agree to our Privacy Policy
+          </Text>
+        </Pressable>
 
         <Text style={styles.hint}>
           {mode === "signup"
@@ -216,6 +253,28 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 16,
   },
+  ageRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 12,
+    paddingVertical: 4,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: "#555",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkboxChecked: {
+    backgroundColor: "#00E676",
+    borderColor: "#00E676",
+  },
+  checkmark: { color: "#000", fontSize: 14, fontWeight: "800" },
+  ageText: { color: "#AAA", fontSize: 14 },
   errorText: { color: "#FF5555", fontSize: 13, marginTop: 8 },
   submitBtn: {
     backgroundColor: "#00E676",
@@ -226,10 +285,12 @@ const styles = StyleSheet.create({
   },
   submitBtnDisabled: { opacity: 0.5 },
   submitText: { color: "#000", fontSize: 16, fontWeight: "700" },
+  privacyLink: { marginTop: 16, alignItems: "center" },
+  privacyText: { color: "#666", fontSize: 12, textDecorationLine: "underline" },
   hint: {
     color: "#555",
     fontSize: 12,
     textAlign: "center",
-    marginTop: 16,
+    marginTop: 12,
   },
 });

@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     supabase_anon_key: str
     jwt_secret: str
     supabase_jwt_public_key: str = ""  # JSON-encoded JWK; falls back to hardcoded value if empty
+    admin_secret: str = ""  # Separate admin key — falls back to service key if empty
     environment: str = "development"
 
     # Game constants

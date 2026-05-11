@@ -172,7 +172,7 @@ export function useAutoCapture(): {
       }
 
       // ── VISIT TICKING (all players) ───────────────────────────────────────
-      // Once registered, visits earn +1 pt/hr passively — no need to stay nearby.
+      // Once registered, visits earn +3 pts/hr passively — no need to stay nearby.
       // Only cancelled when ownership changes.
       const existing = visitState.current.get(base.id);
       if (existing) {

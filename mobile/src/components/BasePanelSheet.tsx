@@ -167,7 +167,7 @@ export default function BasePanelSheet({
       <View style={styles.dragHandle} />
 
       {/* Close */}
-      <TouchableOpacity style={styles.closeBtn} onPress={onClose} activeOpacity={0.6} hitSlop={16}>
+      <TouchableOpacity style={styles.closeBtn} onPress={onClose} activeOpacity={0.6} hitSlop={16} accessibilityLabel="Close" accessibilityRole="button">
         <Text style={styles.closeTxt}>✕</Text>
       </TouchableOpacity>
 
@@ -185,8 +185,14 @@ export default function BasePanelSheet({
         ) : null}
 
         {/* Special base badges */}
-        {(base.is_ghost || base.is_lucky || base.is_koth || base.has_bounty) ? (
+        {(base.is_stronghold || base.is_ghost || base.is_lucky || base.is_koth || base.has_bounty) ? (
           <View style={styles.badgeRow}>
+            {base.is_stronghold && (
+              <View style={[styles.badge, styles.badgeStronghold]}>
+                <Text style={styles.badgeIcon}>🏰</Text>
+                <Text style={styles.badgeText}>Stronghold: +20 pts to capture</Text>
+              </View>
+            )}
             {base.is_ghost && (
               <View style={[styles.badge, styles.badgeGhost]}>
                 <Text style={styles.badgeIcon}>👻</Text>
@@ -451,7 +457,7 @@ export default function BasePanelSheet({
                   <Text style={[styles.btnText, styles.btnTextMuted]}>KOTH bases cannot be fortified</Text>
                 </View>
               ) : inRange ? (
-                  <Pressable style={[styles.btn, styles.btnFortify]} onPress={onFortify}>
+                  <Pressable style={[styles.btn, styles.btnFortify]} onPress={onFortify} accessibilityLabel={isMyCapture ? "Fortify your base, plus 20 points" : "Fortify teammate's base, plus 30 points"} accessibilityRole="button">
                     <Text style={styles.btnText}>
                       {isMyCapture ? "Fortify Base (+20 pts)" : "Fortify Teammate's Base (+30 pts)"}
                     </Text>
@@ -467,7 +473,7 @@ export default function BasePanelSheet({
                     <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
                   </View>
                 ) : (
-                  <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
+                  <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit} accessibilityLabel="Visit base, plus 10 points then 3 per hour" accessibilityRole="button">
                     <Text style={styles.btnText}>Visit (+10 pts, then +3 pts/hr until captured)</Text>
                   </Pressable>
                 )
@@ -487,7 +493,7 @@ export default function BasePanelSheet({
                     <Text style={styles.btnText}>Auto-visiting — +10 pts then +3 pts/hr</Text>
                   </View>
                 ) : (
-                  <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
+                  <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit} accessibilityLabel="Visit base, plus 10 points then 3 per hour" accessibilityRole="button">
                     <Text style={styles.btnText}>Visit (+10 pts, then +3 pts/hr until captured)</Text>
                   </Pressable>
                 )
@@ -529,7 +535,7 @@ export default function BasePanelSheet({
                     <Text style={[styles.btnText, styles.btnTextMuted]}>No captures left — refills at midnight</Text>
                   </View>
                 ) : (
-                  <Pressable style={[styles.btn, styles.btnCapture]} onPress={onCapture}>
+                  <Pressable style={[styles.btn, styles.btnCapture]} onPress={onCapture} accessibilityLabel="Capture this base" accessibilityRole="button">
                     <Text style={styles.btnText}>Capture</Text>
                   </Pressable>
                 )
@@ -544,7 +550,7 @@ export default function BasePanelSheet({
                     <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
                   </View>
                 ) : (
-                  <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit}>
+                  <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit} accessibilityLabel="Visit base, plus 10 points then 3 per hour" accessibilityRole="button">
                     <Text style={styles.btnText}>Visit (+10 pts, then +3 pts/hr until captured)</Text>
                   </Pressable>
                 )
@@ -778,6 +784,10 @@ const styles = StyleSheet.create({
   badgeGhost: {
     backgroundColor: C.BG_ELEVATED,
     borderColor: C.BORDER_LIGHT,
+  },
+  badgeStronghold: {
+    backgroundColor: "#2A1F00",
+    borderColor: "#FFD70066",
   },
   badgeLucky: {
     backgroundColor: C.GOLD_BG,

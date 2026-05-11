@@ -54,7 +54,7 @@ def decode_supabase_token(token: str) -> str:
             token,
             _PUBLIC_KEY,
             algorithms=["ES256"],
-            options={"verify_aud": False},
+            audience="authenticated",
         )
         auth_id = payload.get("sub")
         if not auth_id:

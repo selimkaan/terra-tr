@@ -3,11 +3,13 @@ import secrets
 import string
 
 from fastapi import APIRouter, Depends, HTTPException
+from haversine import haversine, Unit
 from pydantic import BaseModel, field_validator
 
 from app.config import settings
 from app.database import get_db
 from app.auth import get_current_player, invalidate_player_cache
+from app.validation import validate_lat_lon
 
 
 def _generate_join_code(db) -> str:
@@ -39,6 +41,13 @@ class CreateTeamRequest(BaseModel):
 
 class JoinTeamRequest(BaseModel):
     team_id: str
+    lat: float
+    lon: float
+
+    @field_validator("lat", "lon", mode="before")
+    @classmethod
+    def check_coords(cls, v):
+        return v  # validation done in endpoint
 
 
 @router.post("")
@@ -102,6 +111,25 @@ def request_join(
     if t["member_count"] >= settings.team_max_members:
         raise HTTPException(status_code=400, detail=f"Team is full ({settings.team_max_members} members max)")
 
+    # 1.5km GPS proximity check — requester must be near an existing team member
+    try:
+        validate_lat_lon(body.lat, body.lon)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    members = db.table("players").select("last_lat, last_lon").eq("team_id", team_id).execute()
+    near_any = False
+    for m in (members.data or []):
+        if m.get("last_lat") is not None and m.get("last_lon") is not None:
+            dist = haversine((body.lat, body.lon), (m["last_lat"], m["last_lon"]), unit=Unit.METERS)
+            if dist <= settings.team_join_radius_m:
+                near_any = True
+                break
+    if not near_any:
+        raise HTTPException(
+            status_code=400,
+            detail=f"You must be within {settings.team_join_radius_m / 1000:.1f}km of a team member to join",
+        )
+
     # Create join request
     req = db.table("team_join_requests").insert({
         "team_id": team_id,
@@ -157,6 +185,15 @@ def approve_join(
     if not inc_result.data:
         raise HTTPException(status_code=400, detail="Team is full")
 
+    # Verify the requester is still teamless (prevents TOCTOU race where they
+    # joined another team between requesting and captain approving)
+    requester = db.table("players").select("team_id").eq("id", req.data["player_id"]).maybe_single().execute()
+    if requester.data and requester.data.get("team_id"):
+        db.table("team_join_requests").update({"status": "rejected", "resolved_at": now}).eq("id", request_id).execute()
+        # Undo the member count increment
+        db.rpc("decrement_team_member_count", {"p_team_id": team_id}).execute()
+        raise HTTPException(status_code=400, detail="Player already joined another team")
+
     db.table("players").update({"team_id": team_id}).eq("id", req.data["player_id"]).execute()
     db.table("team_join_requests").update({"status": "approved", "resolved_at": now}).eq("id", request_id).execute()
 
@@ -194,11 +231,11 @@ def deny_join(
         raise HTTPException(status_code=404, detail="Join request not found")
 
     db.table("team_join_requests").update({
-        "status": "denied",
+        "status": "rejected",
         "resolved_at": datetime.now(timezone.utc).isoformat(),
     }).eq("id", request_id).execute()
 
-    return {"status": "denied"}
+    return {"status": "rejected"}
 
 
 @router.get("/{team_id}/join-requests")

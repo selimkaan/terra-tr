@@ -273,6 +273,9 @@ def delete_account(
         "color": None,
         "is_premium": False,
         "auth_id": f"deleted-{player_id}",  # break the auth link
+        "last_lat": None,       # GDPR Article 17 — clear GPS data on deletion
+        "last_lon": None,
+        "last_location_at": None,
     }).eq("id", player_id).execute()
 
     # Clear notifications

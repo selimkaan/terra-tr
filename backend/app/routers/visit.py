@@ -3,7 +3,7 @@ Visit — hourly presence points.
 
 POST /visit/claim
 
-Awards +10 pts on first visit per base per day, then +1 pt/hr for each subsequent claim.
+Awards +10 pts on first visit per base per day, then +3 pts/hr for each subsequent claim.
 
 Server enforces:
   1. Proximity — player must be within 30m of the base.
@@ -79,7 +79,7 @@ def claim_visit(
 
     # 4. Proximity check — only required on first visit of the day.
     #    Once registered, subsequent hourly claims don't require proximity;
-    #    the player earns +1 pt/hr until the base changes hands.
+    #    the player earns +3 pts/hr until the base changes hands.
     dist_m = haversine(
         (base.data["lat"], base.data["lon"]),
         (body.lat, body.lon),
@@ -141,7 +141,7 @@ def claim_visit(
         db.table("visit_bonuses").update({
             "last_claimed_at": now.isoformat(),
             "claim_count":     new_count,
-            # points = 10 (first) + 1 per subsequent tick
+            # points = 10 (first) + 3 per subsequent tick
             "points":          VISIT_FIRST_PTS + (new_count - 1) * VISIT_PTS,
         }).eq("id", existing.data["id"]).execute()
     else:
@@ -155,7 +155,7 @@ def claim_visit(
         }).execute()
 
     # 7. Award points to player (and team)
-    # First visit of the day earns the flat arrival bonus; subsequent ticks earn 1 pt each.
+    # First visit of the day earns the flat arrival bonus; subsequent ticks earn 3 pts each.
     pts = VISIT_FIRST_PTS if not existing.data else VISIT_PTS
 
     # Atomic increment via RPC — avoids read-then-write race when two

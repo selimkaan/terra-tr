@@ -1,5 +1,6 @@
 /**
  * Registers the device for Expo push notifications and saves the token to the backend.
+ * Also handles notification tap responses for deep navigation.
  * Call this once after the player is authenticated.
  * No-ops on simulator (Expo push requires a physical device).
  */
@@ -7,6 +8,7 @@ import { useEffect } from "react";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import { router } from "expo-router";
 
 let Device: { isDevice: boolean } | null = null;
 try {
@@ -72,4 +74,18 @@ export function usePushToken() {
       }
     })();
   }, [player?.id]);
+
+  // Handle notification tap — navigate to the relevant screen
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener(
+      (response) => {
+        const data = response.notification.request.content.data as Record<string, unknown>;
+        if (data?.base_name || data?.base_id) {
+          // Base-related notification — navigate to map (home tab)
+          router.replace("/");
+        }
+      }
+    );
+    return () => subscription.remove();
+  }, []);
 }
