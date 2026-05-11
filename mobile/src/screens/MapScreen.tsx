@@ -25,6 +25,7 @@ import SeasonInfoSheet from "../components/SeasonInfoSheet";
 import ActivityFeed from "../components/ActivityFeed";
 import ShareCard, { ShareMoment } from "../components/ShareCard";
 import CaptureRunPlanner from "../components/CaptureRunPlanner";
+import type { CorridorBaseDetail } from "../components/CorridorInfoSheet";
 
 const EXPLAINER_SEEN_KEY = "terra_explainer_seen";
 const MAPBOX_TOKEN = Constants.expoConfig?.extra?.mapboxToken as string;
@@ -405,6 +406,54 @@ export default function MapScreen() {
     }, 0);
     return Math.round(total);
   }, [bases, player?.id, teamCorridorMap]);
+
+  // Premium corridor analytics: per-base details + "what if" for the selected base's corridor
+  const corridorAnalytics = React.useMemo(() => {
+    if (!player?.is_premium || !selectedBase) return null;
+    const ci = allTeamsCorridorMap.get(selectedBase.id);
+    if (!ci) return null;
+
+    // Find all bases in this corridor
+    const corridorBases = bases.filter((b) => {
+      const info = allTeamsCorridorMap.get(b.id);
+      return info && info.baseNames === ci.baseNames; // same reference = same component
+    });
+
+    // Per-base details
+    const baseDetails: CorridorBaseDetail[] = corridorBases.map((b) => ({
+      name: b.name,
+      consecutiveDays: b.consecutive_days ?? 0,
+      ptsPerHour: Math.round(ci.mult * 2 + Math.min(b.consecutive_days ?? 0, 7)),
+      isStronghold: b.is_stronghold ?? false,
+      isFortified: b.fortified_until === todayStr(),
+    }));
+
+    // "What if" — what multiplier would the corridor be at size+1?
+    const whatIfMult = corridorMult(ci.size + 1);
+
+    // Count capturable bases within 1km of any corridor base (not already in the corridor)
+    const corridorIds = new Set(corridorBases.map((b) => b.id));
+    let nearbyTargets = 0;
+    for (const b of bases) {
+      if (corridorIds.has(b.id)) continue;
+      // Skip bases we already own (team match OR solo captured_by match)
+      if (player.team_id && b.team_id === player.team_id) continue;
+      if (!player.team_id && b.captured_by === player.id) continue;
+      for (const cb of corridorBases) {
+        if (distanceM(b.lat, b.lon, cb.lat, cb.lon) <= CORRIDOR_RADIUS) {
+          nearbyTargets++;
+          break;
+        }
+      }
+    }
+
+    return { baseDetails, whatIfMult, nearbyTargets };
+  }, [allTeamsCorridorMap, bases, selectedBase?.id, player?.is_premium]);
+
+  function todayStr(): string {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
 
   // Longest consecutive_days across all bases owned by this player / their team.
   const longestStreak = React.useMemo(() => {
@@ -980,6 +1029,9 @@ export default function MapScreen() {
             captureTokens={player?.capture_tokens ?? 0}
             isVisiting={activeVisitIds.has(selectedBase.id)}
             corridorInfo={selectedBase ? allTeamsCorridorMap.get(selectedBase.id) : undefined}
+            corridorBaseDetails={corridorAnalytics?.baseDetails}
+            corridorWhatIfMult={corridorAnalytics?.whatIfMult}
+            corridorNearbyTargets={corridorAnalytics?.nearbyTargets}
           />
         )}
         <View style={styles.devBanner}>
@@ -1439,6 +1491,9 @@ export default function MapScreen() {
           captureTokens={player?.capture_tokens ?? 0}
           isVisiting={activeVisitIds.has(selectedBase.id)}
           corridorInfo={allTeamsCorridorMap.get(selectedBase.id)}
+          corridorBaseDetails={corridorAnalytics?.baseDetails}
+          corridorWhatIfMult={corridorAnalytics?.whatIfMult}
+          corridorNearbyTargets={corridorAnalytics?.nearbyTargets}
         />
       )}
       {ftueStep >= 1 && ftueStep < 5 && <FtueOverlay />}

@@ -21,7 +21,7 @@ import * as C from "../theme/colors";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Base, basesApi, BaseHistoryEntry } from "../services/api";
 import { distanceM } from "../utils/geo";
-import CorridorInfoSheet, { CorridorInfo } from "./CorridorInfoSheet";
+import CorridorInfoSheet, { CorridorInfo, CorridorBaseDetail } from "./CorridorInfoSheet";
 
 interface Props {
   base: Base;
@@ -39,6 +39,9 @@ interface Props {
   isVisiting?: boolean;
   captureTokens?: number;
   corridorInfo?: CorridorInfo; // corridor bonus info for this base (undefined = no corridor)
+  corridorBaseDetails?: CorridorBaseDetail[]; // premium: per-base breakdown
+  corridorWhatIfMult?: number; // premium: multiplier if corridor grew by 1
+  corridorNearbyTargets?: number; // premium: capturable bases within corridor range
 }
 
 function todayStr(): string {
@@ -62,6 +65,9 @@ export default function BasePanelSheet({
   isVisiting = false,
   captureTokens,
   corridorInfo,
+  corridorBaseDetails,
+  corridorWhatIfMult,
+  corridorNearbyTargets,
 }: Props) {
   const corridorMult = corridorInfo?.mult ?? 1.0;
   const [showCorridorSheet, setShowCorridorSheet] = useState(false);
@@ -604,7 +610,14 @@ export default function BasePanelSheet({
           onRequestClose={() => setShowCorridorSheet(false)}
         >
           <Pressable style={styles.modalBackdrop} onPress={() => setShowCorridorSheet(false)} />
-          <CorridorInfoSheet info={corridorInfo} onClose={() => setShowCorridorSheet(false)} />
+          <CorridorInfoSheet
+            info={corridorInfo}
+            onClose={() => setShowCorridorSheet(false)}
+            isPremium={isPremium}
+            baseDetails={corridorBaseDetails}
+            whatIfMult={corridorWhatIfMult}
+            nearbyTargets={corridorNearbyTargets}
+          />
         </Modal>
       )}
     </View>

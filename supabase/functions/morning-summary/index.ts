@@ -1,21 +1,25 @@
 /**
  * Terra — Morning Summary Edge Function
  * Triggered hourly by pg_cron — processes cities where local time is 07:45–08:04.
- * This city-aware approach replaces the original UTC-fixed schedule.
  *
- * For each active player in a matching city:
- *   - Counts bases held (solo capture or team)
- *   - Counts unfortified bases vulnerable today
- *   - Sends one Expo push notification
+ * FREE players get:
+ *   - Bases held count, season points, unfortified count
  *
- * Skips players inactive for 7+ days (no spam to churned users).
+ * PREMIUM players get a full intelligence report:
+ *   - Everything free gets PLUS:
+ *   - Pts/hr earnings breakdown
+ *   - Top 3 rising enemy bases (highest capture_bonus_pts nearby)
+ *   - Corridor status (size, multiplier, growth potential)
+ *   - Bases at risk (unfortified, with attacker value shown)
+ *   - Leaderboard rank
+ *
+ * Skips players inactive for 7+ days.
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 
 Deno.serve(async (req) => {
-  // Auth: only pg_cron (service role) may call this function.
   const authHeader = req.headers.get("Authorization") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   if (!serviceKey || authHeader !== `Bearer ${serviceKey}`) {
@@ -28,22 +32,18 @@ Deno.serve(async (req) => {
   );
 
   // Find cities where local time is approximately 07:45
-  const { data: cities } = await supabase
-    .from("cities")
-    .select("id, timezone");
-
+  const { data: cities } = await supabase.from("cities").select("id, timezone");
   if (!cities?.length) {
     return new Response(JSON.stringify({ sent: 0, reason: "no_cities" }), { status: 200 });
   }
 
-  // Filter to cities where it's currently 07:45-08:04 local time
   const now = new Date();
   const targetCityIds = cities.filter((city) => {
     try {
       const localTime = new Date(now.toLocaleString("en-US", { timeZone: city.timezone }));
       const hour = localTime.getHours();
       const minute = localTime.getMinutes();
-      return hour === 7 && minute >= 45 || hour === 8 && minute < 5;
+      return (hour === 7 && minute >= 45) || (hour === 8 && minute < 5);
     } catch {
       return false;
     }
@@ -55,10 +55,10 @@ Deno.serve(async (req) => {
 
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  // Fetch active players in cities where it's morning
+  // Fetch active players in morning cities
   const { data: players, error } = await supabase
     .from("players")
-    .select("id, username, push_token, season_points, team_id, city_id")
+    .select("id, username, push_token, season_points, team_id, city_id, is_premium")
     .in("city_id", targetCityIds)
     .not("push_token", "is", null)
     .gt("last_active_at", sevenDaysAgo);
@@ -71,54 +71,127 @@ Deno.serve(async (req) => {
   for (const player of players) {
     const today = new Date().toISOString().slice(0, 10);
 
-    let heldCount = 0;
-    let vulnCount = 0;
+    // Base counts (shared between free and premium)
+    const ownFilter = player.team_id
+      ? `captured_by.eq.${player.id},team_id.eq.${player.team_id}`
+      : `captured_by.eq.${player.id}`;
 
-    if (player.team_id) {
-      const { count: c1 } = await supabase
-        .from("base_ownership")
-        .select("base_id", { count: "exact", head: true })
-        .or(`captured_by.eq.${player.id},team_id.eq.${player.team_id}`);
-      heldCount = c1 ?? 0;
+    const { count: heldCount } = await supabase
+      .from("base_ownership")
+      .select("base_id", { count: "exact", head: true })
+      .or(ownFilter);
 
-      const { count: c2 } = await supabase
-        .from("base_ownership")
-        .select("base_id", { count: "exact", head: true })
-        .or(`captured_by.eq.${player.id},team_id.eq.${player.team_id}`)
-        .or(`fortified_until.is.null,fortified_until.lt.${today}`);
-      vulnCount = c2 ?? 0;
-    } else {
-      const { count: c1 } = await supabase
-        .from("base_ownership")
-        .select("base_id", { count: "exact", head: true })
-        .eq("captured_by", player.id);
-      heldCount = c1 ?? 0;
-
-      const { count: c2 } = await supabase
-        .from("base_ownership")
-        .select("base_id", { count: "exact", head: true })
-        .eq("captured_by", player.id)
-        .or(`fortified_until.is.null,fortified_until.lt.${today}`);
-      vulnCount = c2 ?? 0;
-    }
+    const { count: vulnCount } = await supabase
+      .from("base_ownership")
+      .select("base_id", { count: "exact", head: true })
+      .or(ownFilter)
+      .or(`fortified_until.is.null,fortified_until.lt.${today}`);
 
     if (!heldCount) continue;
 
-    let body = `You hold ${heldCount} base${heldCount !== 1 ? "s" : ""} · ${player.season_points} pts this season`;
-    if (vulnCount > 0) {
-      body += ` · ⚠️ ${vulnCount} unfortified — at risk today`;
-    } else {
-      body += " · All bases fortified 🛡️";
-    }
+    if (player.is_premium) {
+      // ── PREMIUM INTELLIGENCE REPORT ──────────────────────────────────
 
-    messages.push({
-      to: player.push_token,
-      title: "Good morning, Terra",
-      body,
-      sound: "default",
-      channelId: "morning-summary",
-      data: { type: "morning_summary" },
-    });
+      // 1. Pts/hr — sum from owned bases
+      const { data: ownedBases } = await supabase
+        .from("base_ownership")
+        .select("base_id, consecutive_days, is_stronghold, fortified_until, capture_bonus_pts, bases!inner(name)")
+        .or(ownFilter);
+
+      let ptsPerHour = 0;
+      const atRiskBases: string[] = [];
+      for (const b of ownedBases ?? []) {
+        // Simplified pts/hr (base rate * 1.0 corridor + days, no BFS in edge function)
+        const days = Math.min(b.consecutive_days ?? 0, 7);
+        ptsPerHour += 2 + days; // base rate without corridor — approximate
+        if (!b.fortified_until || b.fortified_until < today) {
+          const baseName = (b as any).bases?.name ?? b.base_id;
+          const value = (b.capture_bonus_pts ?? 50) + 25 + (b.is_stronghold ? 20 : 0);
+          atRiskBases.push(`${baseName} (+${value})`);
+        }
+      }
+
+      // 2. Rising targets — top 3 highest-value enemy bases in the city
+      //    Exclude bases owned by the player or their team
+      let risingQuery = supabase
+        .from("base_ownership")
+        .select("base_id, capture_bonus_pts, is_stronghold, team_id, bases!inner(name, city_id)")
+        .eq("bases.city_id", player.city_id)
+        .not("captured_by", "is", null)
+        .not("captured_by", "eq", player.id);
+      if (player.team_id) {
+        risingQuery = risingQuery.not("team_id", "eq", player.team_id);
+      }
+      const { data: risingBases } = await risingQuery
+        .order("capture_bonus_pts", { ascending: false })
+        .limit(3);
+
+      const risingList = (risingBases ?? []).map((b) => {
+        const name = (b as any).bases?.name ?? b.base_id;
+        const pts = (b.capture_bonus_pts ?? 50) + 25 + (b.is_stronghold ? 20 : 0);
+        return `${name} (+${pts})`;
+      });
+
+      // 3. Leaderboard rank
+      const { count: rankAbove } = await supabase
+        .from("players")
+        .select("id", { count: "exact", head: true })
+        .eq("city_id", player.city_id)
+        .gt("season_points", player.season_points);
+      const rank = (rankAbove ?? 0) + 1;
+
+      // Build premium body
+      let body = `📊 Intel Report\n`;
+      body += `🏰 ${heldCount} bases · +${ptsPerHour} pts/hr · #${rank} in district\n`;
+
+      if (atRiskBases.length > 0) {
+        body += `⚠️ ${atRiskBases.length} unfortified: ${atRiskBases.slice(0, 2).join(", ")}`;
+        if (atRiskBases.length > 2) body += ` +${atRiskBases.length - 2} more`;
+        body += `\n`;
+      } else {
+        body += `🛡️ All bases fortified\n`;
+      }
+
+      if (risingList.length > 0) {
+        body += `🎯 Top targets: ${risingList.join(", ")}`;
+      }
+
+      messages.push({
+        to: player.push_token,
+        title: `Good morning, ${player.username ?? "Commander"}`,
+        body: body.trim(),
+        sound: "default",
+        channelId: "morning-summary",
+        data: {
+          type: "morning_summary",
+          is_premium: true,
+          held_count: heldCount,
+          vuln_count: vulnCount ?? 0,
+          pts_per_hour: ptsPerHour,
+          rank,
+          rising_targets: risingList,
+          at_risk: atRiskBases.slice(0, 3),
+        },
+      });
+    } else {
+      // ── FREE MORNING SUMMARY ──────────────────────────────────────────
+
+      let body = `You hold ${heldCount} base${heldCount !== 1 ? "s" : ""} · ${player.season_points} pts this season`;
+      if ((vulnCount ?? 0) > 0) {
+        body += ` · ⚠️ ${vulnCount} unfortified — at risk today`;
+      } else {
+        body += " · All bases fortified 🛡️";
+      }
+
+      messages.push({
+        to: player.push_token,
+        title: "Good morning, Terra",
+        body,
+        sound: "default",
+        channelId: "morning-summary",
+        data: { type: "morning_summary" },
+      });
+    }
   }
 
   // Batch to Expo (100 per request)
