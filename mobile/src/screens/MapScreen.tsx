@@ -24,9 +24,7 @@ import TutorialModal from "../components/TutorialModal";
 import SeasonInfoSheet from "../components/SeasonInfoSheet";
 import ActivityFeed from "../components/ActivityFeed";
 import ShareCard, { ShareMoment } from "../components/ShareCard";
-import SessionSummary from "../components/SessionSummary";
 import CaptureRunPlanner from "../components/CaptureRunPlanner";
-import { useWalkTracker, WalkSession } from "../hooks/useWalkTracker";
 
 const EXPLAINER_SEEN_KEY = "terra_explainer_seen";
 const MAPBOX_TOKEN = Constants.expoConfig?.extra?.mapboxToken as string;
@@ -134,9 +132,6 @@ export default function MapScreen() {
 
   useLocation(player?.city_id ?? undefined);
   const { triggerVisit, activeVisitIds } = useAutoCapture();
-  const { getSession, resetSession, recordCapture, recordFortify, trail, liveDistM } = useWalkTracker();
-  const [sessionVisible, setSessionVisible] = useState(false);
-  const [sessionData, setSessionData] = useState<WalkSession | null>(null);
   const [plannerVisible, setPlannerVisible] = useState(false);
   const [captureRunRoute, setCaptureRunRoute] = useState<[number, number][] | null>(null);
   const [navMode3D, setNavMode3D] = useState(false);
@@ -254,7 +249,6 @@ export default function MapScreen() {
       setSelectedBase(null);
       Vibration.vibrate([0, 80, 60, 120]); // success pulse
       playCapture();
-      recordCapture(res.points_awarded ?? 0);
       // Show post-first-capture celebration if not yet completed
       const currentStep = useGameStore.getState().ftueStep;
       const isFirstCapture = currentStep < 4 && !useGameStore.getState().player?.ftue_completed;
@@ -320,7 +314,6 @@ export default function MapScreen() {
         : "Base fortified — no one can capture it today.";
       Alert.alert("Fortified!", msg, [{ text: "Done" }]);
       playFortify();
-      recordFortify(res.points_awarded ?? 0);
       basesApi.list(cityId, userLat, userLon)
         .then((r) => useGameStore.getState().setBases(r.bases))
         .catch(() => {});
@@ -581,19 +574,6 @@ export default function MapScreen() {
     if (!navRoute) return { type: "FeatureCollection" as const, features: [] };
     return { type: "FeatureCollection" as const, features: [navRoute] };
   }, [navRoute]);
-
-  // GPS breadcrumb trail — player's walked path this session
-  const trailGeoJson = React.useMemo(() => {
-    if (trail.length < 2) return { type: "FeatureCollection" as const, features: [] };
-    return {
-      type: "FeatureCollection" as const,
-      features: [{
-        type: "Feature" as const,
-        geometry: { type: "LineString" as const, coordinates: trail },
-        properties: {},
-      }],
-    };
-  }, [trail]);
 
   // Capture run planned route (separate from nav route)
   const captureRunGeoJson = React.useMemo(() => {
@@ -1103,33 +1083,6 @@ export default function MapScreen() {
         {/* Corridor territory zones — 2D filled bands rendered below everything else.
             Low opacity so overlapping teams both show through (natural contested-area look).
             Band is 110m wide (55m each side), representing the walkable territory strip. */}
-        {/* GPS breadcrumb trail — player's walked path this session */}
-        {trail.length >= 2 && (
-          <MapboxGL.ShapeSource id="trail-source" shape={trailGeoJson}>
-            <MapboxGL.LineLayer
-              id="trail-glow"
-              style={{
-                lineColor: "#4CAF50",
-                lineWidth: 10,
-                lineOpacity: 0.12,
-                lineBlur: 3,
-                lineCap: "round",
-                lineJoin: "round",
-              }}
-            />
-            <MapboxGL.LineLayer
-              id="trail-line"
-              style={{
-                lineColor: "#4CAF50",
-                lineWidth: 3,
-                lineOpacity: 0.7,
-                lineCap: "round",
-                lineJoin: "round",
-              }}
-            />
-          </MapboxGL.ShapeSource>
-        )}
-
         {/* Capture run planned route — orange dashed line */}
         {captureRunRoute && captureRunRoute.length >= 2 && (
           <MapboxGL.ShapeSource id="capture-run-source" shape={captureRunGeoJson}>
@@ -1498,13 +1451,6 @@ export default function MapScreen() {
       <ShareCard moment={shareMoment} onClose={() => setShareMoment(null)} />
       {/* Bottom buttons row */}
       <Pressable
-        style={styles.sessionBtn}
-        onPress={() => { setSessionData(getSession()); setSessionVisible(true); }}
-        hitSlop={8}
-      >
-        <Text style={styles.sessionBtnText}>🏃</Text>
-      </Pressable>
-      <Pressable
         style={styles.plannerBtn}
         onPress={() => setPlannerVisible(true)}
         hitSlop={8}
@@ -1512,36 +1458,6 @@ export default function MapScreen() {
         <Text style={styles.plannerBtnText}>🗺️</Text>
       </Pressable>
 
-      {/* Live stats bar — always visible at bottom when walking */}
-      {liveDistM > 10 && (
-        <View style={[styles.liveStatsBar, { paddingBottom: insets.bottom > 0 ? insets.bottom : 10 }]}>
-          <View style={styles.liveStat}>
-            <Text style={styles.liveStatVal}>
-              {liveDistM >= 1000 ? `${(liveDistM / 1000).toFixed(1)} km` : `${liveDistM}m`}
-            </Text>
-            <Text style={styles.liveStatLabel}>walked</Text>
-          </View>
-          <View style={styles.liveStatDiv} />
-          <View style={styles.liveStat}>
-            <Text style={styles.liveStatVal}>{Math.round(liveDistM * 0.04)}</Text>
-            <Text style={styles.liveStatLabel}>cal</Text>
-          </View>
-          <View style={styles.liveStatDiv} />
-          <View style={styles.liveStat}>
-            <Text style={[styles.liveStatVal, { color: "#FFD700" }]}>
-              +{ptsPerHour}
-            </Text>
-            <Text style={styles.liveStatLabel}>pts/hr</Text>
-          </View>
-        </View>
-      )}
-
-      <SessionSummary
-        session={sessionData}
-        visible={sessionVisible}
-        onClose={() => setSessionVisible(false)}
-        onReset={resetSession}
-      />
       <CaptureRunPlanner
         visible={plannerVisible}
         bases={bases}
@@ -1708,7 +1624,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   unreadBadgeText: { color: "#FFF", fontSize: 10, fontWeight: "800" },
-  sessionBtn: {
+  plannerBtn: {
     position: "absolute",
     bottom: 52,
     left: 100,
@@ -1721,37 +1637,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.BORDER,
   },
-  sessionBtnText: { fontSize: 18 },
-  plannerBtn: {
-    position: "absolute",
-    bottom: 52,
-    left: 142,
-    backgroundColor: "rgba(6,6,6,0.88)",
-    borderRadius: 20,
-    width: 34,
-    height: 34,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: C.BORDER,
-  },
   plannerBtnText: { fontSize: 18 },
-  liveStatsBar: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: "rgba(6,6,6,0.95)",
-    flexDirection: "row",
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderTopWidth: 1,
-    borderTopColor: C.BRAND_GREEN + "33",
-  },
-  liveStat: { flex: 1, alignItems: "center" },
-  liveStatVal: { color: "#FFF", fontSize: 18, fontWeight: "800" },
-  liveStatLabel: { color: C.TEXT_TERTIARY, fontSize: 10, marginTop: 1 },
-  liveStatDiv: { width: 1, height: 24, backgroundColor: "#333", alignSelf: "center" },
   baseRowLost: {
     borderLeftWidth: 3,
     borderLeftColor: "#FF3333",
