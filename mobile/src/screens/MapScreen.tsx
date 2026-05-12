@@ -81,6 +81,7 @@ export default function MapScreen() {
   const setFtueStep = useGameStore((s) => s.setFtueStep);
 
   const [selectedBase, setSelectedBase] = useState<Base | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
   const [shareMoment, setShareMoment] = useState<ShareMoment | null>(null);
   const [tutorialVisible, setTutorialVisible] = useState(false);
   const [seasonInfoVisible, setSeasonInfoVisible] = useState(false);
@@ -249,7 +250,8 @@ export default function MapScreen() {
   }, [cityId, hasCoords]);
 
   const handleStartCapture = useCallback(async (base: Base) => {
-    if (!userLat || !userLon) return;
+    if (!userLat || !userLon || actionLoading) return;
+    setActionLoading(true);
     try {
       const res = await captureApi.start(base.id, userLat, userLon);
       setSelectedBase(null);
@@ -304,8 +306,10 @@ export default function MapScreen() {
     } catch (e: any) {
       Vibration.vibrate(300); // error buzz
       Alert.alert("Cannot capture", friendlyError(e.message));
+    } finally {
+      setActionLoading(false);
     }
-  }, [userLat, userLon]);
+  }, [userLat, userLon, actionLoading]);
 
   const handleFortify = useCallback(async (base: Base) => {
     if (!userLat || !userLon) return;

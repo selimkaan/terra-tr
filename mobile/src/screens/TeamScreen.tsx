@@ -249,7 +249,15 @@ export default function TeamScreen() {
   }
 
   const t = teamDetail;
-  if (!t) return null;
+  if (!t) {
+    return (
+      <View style={styles.container}>
+        <Text style={{ color: "#888", textAlign: "center", marginTop: 40 }}>
+          Could not load team. Pull down to retry.
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <ScrollView style={styles.container}>

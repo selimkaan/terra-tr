@@ -14,7 +14,7 @@
  *   3  Earn           4.0 s  — passive pts every hour
  *   4  Attack         5.0 s  — enemy takes your base (shake)
  *   5  Fortify        4.5 s  — zig-zag ring locks it down
- *   6  Corridor       5.5 s  — connect bases for ×1.35 bonus
+ *   6  Corridor       5.5 s  — connect bases for up to ×2.00 bonus
  *   7  Team           5.5 s  — 3 players dominate the district
  *   8  Season         3.5 s  — monthly reset, trophy awarded
  *   9  CTA            4.0 s  — "Capture Your City"
@@ -545,7 +545,7 @@ function SceneCorridor() {
       </View>
 
       <Animated.View style={[s.multBadge, { transform: [{ scale: multScale }] }]}>
-        <Text style={s.multText}>×1.35 pts / hr</Text>
+        <Text style={s.multText}>×1.75 pts / hr</Text>
       </Animated.View>
 
       <Text style={s.sceneSub}>4+ connected bases = max bonus</Text>

@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   View, Text, StyleSheet, FlatList, TextInput,
-  Pressable, KeyboardAvoidingView, Platform
+  Pressable, KeyboardAvoidingView, Platform, Alert
 } from "react-native";
 import { chatApi, ChatMessage } from "../../src/services/api";
 import { useGameStore } from "../../src/store/useGameStore";
@@ -54,11 +54,12 @@ export default function ChatScreen() {
   const send = async () => {
     if (!draft.trim() || !player?.team_id) return;
     const text = draft.trim();
-    setDraft("");
     try {
+      setDraft("");
       await chatApi.send(player.team_id, text);
     } catch (e: any) {
-      if (__DEV__) console.warn("Send failed:", e.message);
+      setDraft(text); // restore draft on failure
+      Alert.alert("Send failed", e.message ?? "Check your connection and try again.");
     }
   };
 

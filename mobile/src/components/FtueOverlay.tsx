@@ -156,14 +156,17 @@ export default function FtueOverlay() {
     );
   }
 
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+
   const handleFinish = async () => {
     const name = username.trim();
-    if (!name) {
-      setUsernameError("Enter a username to continue");
+    if (!ageConfirmed) {
+      setUsernameError("You must confirm you are 13 or older.");
       return;
     }
-    if (name.length < 3) {
-      setUsernameError("At least 3 characters");
+    if (!name || !/^[A-Za-z0-9_\-]{3,20}$/.test(name)) {
+      setUsernameError("Username: 3-20 chars, letters/numbers/underscore/dash.");
       return;
     }
     if (password.length < 6) {
@@ -214,14 +217,33 @@ export default function FtueOverlay() {
         maxLength={20}
       />
       <Text style={styles.label}>Create a password</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="6+ characters"
-        placeholderTextColor={C.NEUTRAL}
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-      />
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <TextInput
+          style={[styles.input, { flex: 1 }]}
+          placeholder="6+ characters"
+          placeholderTextColor={C.NEUTRAL}
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry={!showPassword}
+        />
+        <Pressable onPress={() => setShowPassword(!showPassword)} style={{ paddingHorizontal: 12 }}>
+          <Text style={{ fontSize: 20 }}>{showPassword ? "🙈" : "👁"}</Text>
+        </Pressable>
+      </View>
+      <Pressable
+        style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 }}
+        onPress={() => setAgeConfirmed(!ageConfirmed)}
+      >
+        <View style={{
+          width: 20, height: 20, borderRadius: 5, borderWidth: 2,
+          borderColor: ageConfirmed ? C.BRAND_GREEN : "#555",
+          backgroundColor: ageConfirmed ? C.BRAND_GREEN : "transparent",
+          alignItems: "center", justifyContent: "center",
+        }}>
+          {ageConfirmed && <Text style={{ color: "#000", fontSize: 12, fontWeight: "800" }}>✓</Text>}
+        </View>
+        <Text style={{ color: "#AAA", fontSize: 13 }}>I am 13 years or older</Text>
+      </Pressable>
       {usernameError ? (
         <Text style={styles.error}>{usernameError}</Text>
       ) : null}
