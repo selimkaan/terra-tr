@@ -261,10 +261,26 @@ def delete_account(
     auth_id = player["auth_id"]
     team_id = player.get("team_id")
 
-    # Remove from team (decrement member count)
+    # Remove from team (decrement member count + captain handoff)
     if team_id:
         db.table("players").update({"team_id": None}).eq("id", player_id).execute()
-        db.rpc("decrement_team_member_count", {"p_team_id": team_id}).execute()
+        new_count_result = db.rpc("decrement_team_member_count", {"p_team_id": team_id}).execute()
+        new_count = new_count_result.data if isinstance(new_count_result.data, int) else 0
+
+        if new_count == 0:
+            # Last member — delete the team entirely
+            db.table("teams").delete().eq("id", team_id).execute()
+        else:
+            # If deleting player was captain, promote another member
+            team_row = db.table("teams").select("captain_id").eq("id", team_id).maybe_single().execute()
+            if team_row.data and team_row.data["captain_id"] == player_id:
+                next_captain = (
+                    db.table("players").select("id")
+                    .eq("team_id", team_id).neq("id", player_id)
+                    .limit(1).maybe_single().execute()
+                )
+                if next_captain.data:
+                    db.table("teams").update({"captain_id": next_captain.data["id"]}).eq("id", team_id).execute()
 
     # Anonymize the player row — keep it for leaderboard/history integrity
     db.table("players").update({
