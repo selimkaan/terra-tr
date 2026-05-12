@@ -14,7 +14,6 @@ import {
   Platform,
   ActivityIndicator,
   ScrollView,
-  Linking,
 } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "../src/services/supabase";
@@ -29,6 +28,7 @@ export default function LoginScreen() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
@@ -55,16 +55,17 @@ export default function LoginScreen() {
       const isAnonymous = currentSession?.user?.is_anonymous ?? false;
 
       if (isAnonymous) {
+        // Upgrade anonymous session to a real account
         const { error: updateError } = await supabase.auth.updateUser({ email, password });
         if (updateError) throw new Error(updateError.message);
         clearAuthCache();
         await playersApi.createAccount(name);
       } else {
+        // Fresh sign-up (no existing session)
         const { data, error: authError } = await supabase.auth.signUp({ email, password });
         if (authError) throw new Error(authError.message);
         if (!data.session) throw new Error("Account created. Please sign in.");
         clearAuthCache();
-        // Use the player's detected city, not a hardcoded one
         const player = useGameStore.getState().player;
         const cityId = player?.city_id ?? "palo-alto-ca";
         await playersApi.register(name, cityId);
@@ -97,7 +98,6 @@ export default function LoginScreen() {
       try {
         player = await playersApi.getMe();
       } catch {
-        // Player record doesn't exist yet — use detected city
         const existing = useGameStore.getState().player;
         const cityId = existing?.city_id ?? "palo-alto-ca";
         player = await playersApi.register(name, cityId);
@@ -152,14 +152,24 @@ export default function LoginScreen() {
           />
 
           <Text style={styles.label}>Password</Text>
-          <TextInput
-            style={styles.input}
-            value={password}
-            onChangeText={setPassword}
-            placeholder="6+ characters"
-            placeholderTextColor="#555"
-            secureTextEntry
-          />
+          <View style={styles.passwordRow}>
+            <TextInput
+              style={styles.passwordInput}
+              value={password}
+              onChangeText={setPassword}
+              placeholder="6+ characters"
+              placeholderTextColor="#555"
+              secureTextEntry={!showPassword}
+            />
+            <Pressable
+              style={styles.eyeBtn}
+              onPress={() => setShowPassword(!showPassword)}
+              accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+              accessibilityRole="button"
+            >
+              <Text style={styles.eyeIcon}>{showPassword ? "🙈" : "👁"}</Text>
+            </Pressable>
+          </View>
 
           {/* Age gate — signup only */}
           {mode === "signup" && (
@@ -196,7 +206,7 @@ export default function LoginScreen() {
         </View>
 
         {/* Privacy policy link */}
-        <Pressable onPress={() => router.push("/privacy")} style={styles.privacyLink}>
+        <Pressable onPress={() => router.push("/privacy")} style={styles.privacyLink} accessibilityRole="link">
           <Text style={styles.privacyText}>
             By continuing, you agree to our Privacy Policy
           </Text>
@@ -252,6 +262,28 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     color: "#FFFFFF",
     fontSize: 16,
+  },
+  passwordRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#1A1A1A",
+    borderWidth: 1,
+    borderColor: "#2A2A2A",
+    borderRadius: 12,
+  },
+  passwordInput: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    color: "#FFFFFF",
+    fontSize: 16,
+  },
+  eyeBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  eyeIcon: {
+    fontSize: 20,
   },
   ageRow: {
     flexDirection: "row",

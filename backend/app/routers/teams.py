@@ -319,7 +319,10 @@ def leave_team(
     new_count = new_count_result.data if isinstance(new_count_result.data, int) else 0
 
     if new_count == 0:
-        # Last member — delete the team entirely so the name is freed
+        # Last member — clean up FK-dependent rows, then delete the team
+        db.table("team_join_requests").delete().eq("team_id", team_id).execute()
+        db.table("team_chat_messages").delete().eq("team_id", team_id).execute()
+        db.table("base_ownership").update({"team_id": None}).eq("team_id", team_id).execute()
         db.table("teams").delete().eq("id", team_id).execute()
     else:
         # If captain leaves and others remain, assign new captain

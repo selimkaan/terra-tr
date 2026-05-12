@@ -268,7 +268,12 @@ def delete_account(
         new_count = new_count_result.data if isinstance(new_count_result.data, int) else 0
 
         if new_count == 0:
-            # Last member — delete the team entirely
+            # Last member — clean up team-dependent rows, then delete the team.
+            # FK constraints on team_join_requests, team_chat_messages, and
+            # base_ownership prevent direct team deletion without cleanup.
+            db.table("team_join_requests").delete().eq("team_id", team_id).execute()
+            db.table("team_chat_messages").delete().eq("team_id", team_id).execute()
+            db.table("base_ownership").update({"team_id": None}).eq("team_id", team_id).execute()
             db.table("teams").delete().eq("id", team_id).execute()
         else:
             # If deleting player was captain, promote another member
@@ -296,6 +301,9 @@ def delete_account(
 
     # Clear notifications
     db.table("notifications").delete().eq("player_id", player_id).execute()
+
+    # Clear pending join requests
+    db.table("team_join_requests").delete().eq("player_id", player_id).execute()
 
     # Clear friend relationships
     db.table("friends").delete().or_(
