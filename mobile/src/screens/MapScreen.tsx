@@ -436,9 +436,9 @@ export default function MapScreen() {
     let nearbyTargets = 0;
     for (const b of bases) {
       if (corridorIds.has(b.id)) continue;
-      // Skip bases we already own (team match OR solo captured_by match)
+      // Skip bases we already own (team match OR personal capture)
       if (player.team_id && b.team_id === player.team_id) continue;
-      if (!player.team_id && b.captured_by === player.id) continue;
+      if (b.captured_by === player.id) continue;
       for (const cb of corridorBases) {
         if (distanceM(b.lat, b.lon, cb.lat, cb.lon) <= CORRIDOR_RADIUS) {
           nearbyTargets++;
