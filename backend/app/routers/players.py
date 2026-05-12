@@ -4,14 +4,20 @@ Player bootstrap — handles anonymous play (FTUE) and account creation.
 from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials
+import logging
 import math
 import re
+import httpx
 from pydantic import BaseModel, field_validator
 
 from app.database import get_db
 from app.auth import get_current_player, security, decode_supabase_token, invalidate_player_cache
 
+log = logging.getLogger("terra")
 router = APIRouter()
+
+# Max distance (km) before we auto-create a new city
+_AUTO_CITY_THRESHOLD_KM = 50
 
 
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -23,22 +29,104 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
+def _reverse_geocode(lat: float, lon: float) -> dict | None:
+    """Reverse-geocode coordinates using Nominatim. Returns {city, country, timezone} or None."""
+    try:
+        resp = httpx.get(
+            "https://nominatim.openstreetmap.org/reverse",
+            params={"lat": lat, "lon": lon, "format": "json", "zoom": 10, "accept-language": "en"},
+            headers={"User-Agent": "Terra-Game/1.0"},
+            timeout=5.0,
+        )
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        addr = data.get("address", {})
+        city = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality") or addr.get("county")
+        country = addr.get("country_code", "").upper() or "XX"
+        if not city:
+            return None
+        return {"city": city, "country": country}
+    except Exception:
+        log.exception("Reverse geocode failed")
+        return None
+
+
+def _get_timezone(lat: float, lon: float) -> str:
+    """Get timezone from coordinates using timeapi.io. Falls back to UTC."""
+    try:
+        resp = httpx.get(
+            "https://timeapi.io/api/timezone/coordinate",
+            params={"latitude": lat, "longitude": lon},
+            timeout=5.0,
+        )
+        if resp.status_code == 200:
+            return resp.json().get("timeZone", "UTC")
+    except Exception:
+        pass
+    return "UTC"
+
+
+def _slugify(city: str, country: str) -> str:
+    """Turn 'Palo Alto' + 'US' into 'palo-alto-us'."""
+    slug = re.sub(r'[^a-z0-9]+', '-', city.lower()).strip('-')
+    return f"{slug}-{country.lower()}"
+
+
 @router.get("/nearest-city")
 def nearest_city(
     lat: float = Query(...),
     lon: float = Query(...),
     db=Depends(get_db),
 ):
-    """Return the closest city (by straight-line distance) that has lat/lon set.
-    Falls back to the first city if none have coordinates."""
+    """Return the closest city. Auto-creates a new city if the player is >50km from any existing one."""
     cities = db.table("cities").select("id, name, lat, lon").execute().data or []
-    if not cities:
-        raise HTTPException(status_code=404, detail="No cities available")
     georeferenced = [c for c in cities if c.get("lat") is not None]
+
     if georeferenced:
         nearest = min(georeferenced, key=lambda c: _haversine_km(lat, lon, c["lat"], c["lon"]))
-        return {"city_id": nearest["id"], "name": nearest["name"]}
-    return {"city_id": cities[0]["id"], "name": cities[0]["name"]}
+        dist = _haversine_km(lat, lon, nearest["lat"], nearest["lon"])
+        if dist <= _AUTO_CITY_THRESHOLD_KM:
+            return {"city_id": nearest["id"], "name": nearest["name"]}
+
+    # Player is far from any existing city (or no cities exist) — auto-create
+    geo = _reverse_geocode(lat, lon)
+    if not geo:
+        # Geocoding failed — fall back to nearest existing city if any
+        if georeferenced:
+            nearest = min(georeferenced, key=lambda c: _haversine_km(lat, lon, c["lat"], c["lon"]))
+            return {"city_id": nearest["id"], "name": nearest["name"]}
+        if cities:
+            return {"city_id": cities[0]["id"], "name": cities[0]["name"]}
+        raise HTTPException(status_code=404, detail="No cities available and geocoding failed")
+
+    city_id = _slugify(geo["city"], geo["country"])
+    tz = _get_timezone(lat, lon)
+
+    # Check if this city already exists (might have been created by another concurrent request)
+    existing = db.table("cities").select("id, name").eq("id", city_id).maybe_single().execute()
+    if existing.data:
+        return {"city_id": existing.data["id"], "name": existing.data["name"]}
+
+    # Create the city
+    db.table("cities").insert({
+        "id": city_id,
+        "name": geo["city"],
+        "country": geo["country"],
+        "timezone": tz,
+        "lat": round(lat, 4),
+        "lon": round(lon, 4),
+    }).execute()
+
+    # Create the first season for this city
+    db.table("seasons").insert({
+        "city_id": city_id,
+        "season_num": 1,
+        "started_at": "now()",
+    }).execute()
+
+    log.info("AUTO-CREATED city: %s (%s) at %.4f, %.4f tz=%s", city_id, geo["city"], lat, lon, tz)
+    return {"city_id": city_id, "name": geo["city"], "is_new": True}
 
 
 class BootstrapRequest(BaseModel):
@@ -170,6 +258,46 @@ def create_account(
 @router.get("/me")
 def get_me(player: dict = Depends(get_current_player)):
     return player
+
+
+class ChangeUsernameRequest(BaseModel):
+    username: str
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v):
+        v = v.strip()
+        if not re.match(r'^[A-Za-z0-9_\-]{3,30}$', v):
+            raise ValueError("username must be 3-30 alphanumeric characters, underscores, or hyphens")
+        return v
+
+
+@router.post("/me/username")
+def change_username(
+    body: ChangeUsernameRequest,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    """Change the player's username. Must be unique."""
+    if body.username == player.get("username"):
+        return {"username": body.username}
+
+    taken = db.table("players").select("id").eq("username", body.username).limit(1).execute()
+    if taken.data:
+        raise HTTPException(status_code=409, detail="Username already taken")
+
+    db.table("players").update({"username": body.username}).eq("id", player["id"]).execute()
+
+    # Also update the Supabase auth email to match (username@terra.game)
+    # This is best-effort — if it fails, the player can still sign in with old email
+    try:
+        new_email = f"{body.username.lower()}@terra.game"
+        db.auth.admin.update_user_by_id(player["auth_id"], {"email": new_email})
+    except Exception:
+        log.warning("Failed to update auth email for player %s", player["id"])
+
+    invalidate_player_cache(player["auth_id"])
+    return {"username": body.username}
 
 
 @router.get("/{player_id}/stats")

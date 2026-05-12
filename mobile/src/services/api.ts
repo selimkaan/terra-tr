@@ -93,6 +93,8 @@ export const playersApi = {
     request<{ status: string }>("POST", "/v1/players/me/push-token", { token }),
   setColor: (color: string) =>
     request<Player>("POST", "/v1/players/me/color", { color }),
+  changeUsername: (username: string) =>
+    request<{ username: string }>("POST", "/v1/players/me/username", { username }),
   deleteAccount: () =>
     request<{ status: string }>("DELETE", "/v1/players/me"),
   search: (username: string) =>

@@ -11,6 +11,8 @@ import {
   Alert,
   Switch,
   Linking,
+  TextInput,
+  ActivityIndicator,
 } from "react-native";
 import { router } from "expo-router";
 import Constants from "expo-constants";
@@ -26,6 +28,30 @@ export default function SettingsScreen() {
   const [morningSummaryEnabled, setMorningSummaryEnabled] = useState(true);
   const [captureAlertsEnabled, setCaptureAlertsEnabled] = useState(true);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [editingUsername, setEditingUsername] = useState(false);
+  const [newUsername, setNewUsername] = useState("");
+  const [usernameLoading, setUsernameLoading] = useState(false);
+
+  const handleChangeUsername = async () => {
+    const name = newUsername.trim();
+    if (!name || !/^[A-Za-z0-9_\-]{3,20}$/.test(name)) {
+      Alert.alert("Invalid", "3-20 chars, letters/numbers/underscore/dash only.");
+      return;
+    }
+    setUsernameLoading(true);
+    try {
+      await playersApi.changeUsername(name);
+      const updated = await playersApi.getMe();
+      setPlayer(updated);
+      setEditingUsername(false);
+      setNewUsername("");
+      Alert.alert("Done", `Username changed to ${name}`);
+    } catch (e: any) {
+      Alert.alert("Error", e.message);
+    } finally {
+      setUsernameLoading(false);
+    }
+  };
 
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
   const buildNumber = Constants.expoConfig?.ios?.buildNumber ?? "—";
@@ -87,14 +113,44 @@ export default function SettingsScreen() {
       {/* Account section */}
       <Text style={styles.sectionLabel}>ACCOUNT</Text>
       <View style={styles.section}>
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>Username</Text>
-          <Text style={styles.rowValue}>{player?.username ?? "Anonymous"}</Text>
-        </View>
+        {editingUsername ? (
+          <View style={styles.row}>
+            <TextInput
+              style={styles.usernameInput}
+              value={newUsername}
+              onChangeText={setNewUsername}
+              placeholder={player?.username ?? "new_username"}
+              placeholderTextColor="#555"
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={20}
+            />
+            {usernameLoading ? (
+              <ActivityIndicator color={C.BRAND_GREEN} />
+            ) : (
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Pressable onPress={handleChangeUsername}>
+                  <Text style={{ color: C.BRAND_GREEN, fontWeight: "700" }}>Save</Text>
+                </Pressable>
+                <Pressable onPress={() => { setEditingUsername(false); setNewUsername(""); }}>
+                  <Text style={{ color: "#666" }}>Cancel</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        ) : (
+          <Pressable style={styles.row} onPress={() => { setEditingUsername(true); setNewUsername(player?.username ?? ""); }}>
+            <Text style={styles.rowLabel}>Username</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={styles.rowValue}>{player?.username ?? "Anonymous"}</Text>
+              <Text style={{ color: "#555", fontSize: 12 }}>Edit</Text>
+            </View>
+          </Pressable>
+        )}
         <View style={styles.divider} />
         <View style={styles.row}>
           <Text style={styles.rowLabel}>Player ID</Text>
-          <Text style={[styles.rowValue, { fontSize: 11 }]}>{player?.id?.slice(0, 8) ?? "—"}…</Text>
+          <Text style={[styles.rowValue, { fontSize: 11 }]}>{player?.id?.slice(0, 8) ?? "—"}...</Text>
         </View>
       </View>
 
@@ -195,6 +251,13 @@ const styles = StyleSheet.create({
   },
   rowLabel: { color: C.TEXT_PRIMARY, fontSize: 15 },
   rowValue: { color: C.TEXT_SECONDARY, fontSize: 14 },
+  usernameInput: {
+    flex: 1,
+    color: "#FFF",
+    fontSize: 15,
+    paddingVertical: 0,
+    marginRight: 12,
+  },
   chevron: { color: C.TEXT_TERTIARY, fontSize: 20 },
   divider: { height: 1, backgroundColor: C.BORDER, marginLeft: 16 },
   versionText: {
