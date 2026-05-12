@@ -2,10 +2,10 @@
  * Team chat screen — last 50 messages, 7-day retention.
  * Subscribed to Supabase Realtime for live updates.
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View, Text, StyleSheet, FlatList, TextInput,
-  Pressable, KeyboardAvoidingView, Platform, Alert
+  Pressable, KeyboardAvoidingView, Platform, Alert, RefreshControl
 } from "react-native";
 import { chatApi, ChatMessage } from "../../src/services/api";
 import { useGameStore } from "../../src/store/useGameStore";
@@ -15,7 +15,20 @@ export default function ChatScreen() {
   const player = useGameStore((s) => s.player);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const listRef = useRef<FlatList>(null);
+
+  const fetchMessages = useCallback(async () => {
+    if (!player?.team_id) return;
+    const r = await chatApi.getMessages(player.team_id);
+    setMessages(r.messages);
+  }, [player?.team_id]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchMessages().catch(() => {});
+    setRefreshing(false);
+  }, [fetchMessages]);
 
   useEffect(() => {
     if (!player?.team_id) return;
@@ -84,6 +97,7 @@ export default function ChatScreen() {
         data={messages}
         keyExtractor={(m) => m.id}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00E676" />}
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
         renderItem={({ item: m }) => (
           <View style={[

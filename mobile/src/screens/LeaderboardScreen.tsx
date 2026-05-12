@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, ScrollView, Alert
+  View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, ScrollView, Alert, RefreshControl
 } from "react-native";
 import { router } from "expo-router";
 import {
@@ -237,7 +237,22 @@ function BattlesTab({
   }
 
   return (
-    <ScrollView style={{ flex: 1 }}>
+    <ScrollView
+      style={{ flex: 1 }}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            _cache.clear(); // invalidate leaderboard cache
+            setRefreshKey((k) => k + 1); // trigger re-fetch
+            if (tab === "battles") loadBattles();
+            setTimeout(() => setRefreshing(false), 1000);
+          }}
+          tintColor="#00E676"
+        />
+      }
+    >
       {pending.length > 0 && (
         <>
           <Text style={s.legacySection}>Awaiting Approval</Text>
@@ -296,6 +311,8 @@ export default function LeaderboardScreen() {
   const [battlesLoading, setBattlesLoading]           = useState(false);
   const [battleActionLoading, setBattleActionLoading] = useState<string | null>(null);
   const [loading, setLoading]                         = useState(false);
+  const [refreshing, setRefreshing]                   = useState(false);
+  const [refreshKey, setRefreshKey]                   = useState(0);
 
   const coordsRef = useRef({ lat: userLat, lon: userLon });
   useEffect(() => { coordsRef.current = { lat: userLat, lon: userLon }; }, [userLat, userLon]);
@@ -385,7 +402,7 @@ export default function LeaderboardScreen() {
         })
         .finally(() => setLoading(false));
     }
-  }, [tab, seasonalScope, legacyScope, player?.city_id]);
+  }, [tab, seasonalScope, legacyScope, player?.city_id, refreshKey]);
 
   // ── Split appended own entry from ranked list ────────────────────────────
   const ownTeam         = teams.find((t) => t.own_team);

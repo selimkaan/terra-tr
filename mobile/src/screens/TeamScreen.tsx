@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   View, Text, StyleSheet, Pressable, FlatList, TextInput,
-  Alert, ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform
+  Alert, ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform, RefreshControl
 } from "react-native";
 // expo-clipboard requires a dev build — use Alert as fallback in Expo Go
 let Clipboard: { setStringAsync?: (s: string) => Promise<boolean> } = {};
@@ -16,6 +16,7 @@ export default function TeamScreen() {
   const setTeam = useGameStore((s) => s.setTeam);
 
   const [teamDetail, setTeamDetail] = useState<TeamDetail | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -32,17 +33,30 @@ export default function TeamScreen() {
   const [codeLookupLoading, setCodeLookupLoading] = useState(false);
   const [joinLoading, setJoinLoading] = useState(false);
 
+  const fetchTeam = useCallback(async () => {
+    if (!player?.team_id) return;
+    try {
+      const [t, r] = await Promise.all([
+        teamsApi.get(player.team_id),
+        teamsApi.getJoinRequests(player.team_id).catch(() => ({ requests: [] as JoinRequest[] })),
+      ]);
+      setTeamDetail(t);
+      setTeam(t);
+      setJoinRequests(r.requests);
+    } catch {}
+  }, [player?.team_id]);
+
   useEffect(() => {
     if (!player?.team_id) return;
     setLoading(true);
-    // Fetch team detail and join requests in parallel
-    teamsApi.get(player.team_id)
-      .then((t) => { setTeamDetail(t); setTeam(t); })
-      .finally(() => setLoading(false));
-    teamsApi.getJoinRequests(player.team_id)
-      .then((r) => setJoinRequests(r.requests))
-      .catch(() => {}); // silently ignored for non-captains
+    fetchTeam().finally(() => setLoading(false));
   }, [player?.team_id]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchTeam();
+    setRefreshing(false);
+  }, [fetchTeam]);
 
   const handleCreateTeam = async () => {
     if (!newTeamName.trim()) {
@@ -260,7 +274,10 @@ export default function TeamScreen() {
   }
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView
+      style={styles.container}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00E676" />}
+    >
       <View style={styles.teamHeader}>
         <View style={[styles.bigDot, { backgroundColor: t.color }]} />
         <Text style={styles.title}>{t.name}</Text>

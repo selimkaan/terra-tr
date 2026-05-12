@@ -187,17 +187,33 @@ export default function MapScreen() {
     return () => clearInterval(t);
   }, [player?.is_premium]);
 
-  // Poll unread notification count every 30s
+  // Realtime subscription for unread notification count — replaces 30s polling.
+  // One initial fetch + listen for INSERT/UPDATE on the notifications table.
   useEffect(() => {
     if (!player?.id) return;
-    const check = () => {
-      notificationsApi.unreadCount()
-        .then((r) => setUnreadBadge(r.count))
-        .catch(() => {});
-    };
-    check();
-    const t = setInterval(check, 30_000);
-    return () => clearInterval(t);
+
+    // Initial fetch
+    notificationsApi.unreadCount()
+      .then((r) => setUnreadBadge(r.count))
+      .catch(() => {});
+
+    // Subscribe to changes on the player's notifications
+    const channel = supabase
+      .channel(`notifications_${player.id}_${Date.now()}`)
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "notifications",
+        filter: `player_id=eq.${player.id}`,
+      }, () => {
+        // Re-fetch count on any insert/update/delete
+        notificationsApi.unreadCount()
+          .then((r) => setUnreadBadge(r.count))
+          .catch(() => {});
+      })
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
   }, [player?.id]);
 
   // Detect bases that were owned in the previous render cycle but are no longer owned.

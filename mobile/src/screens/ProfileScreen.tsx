@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert, TextInput, Modal } from "react-native";
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert, TextInput, Modal, RefreshControl } from "react-native";
 import { router } from "expo-router";
 import { playersApi, PlayerStats, friendsApi, battlesApi, titlesApi, awardsApi, stickersApi, Friend, Battle, TitleInfo, SeasonAward, Sticker } from "../services/api";
 import { useGameStore } from "../store/useGameStore";
@@ -141,6 +141,27 @@ export default function ProfileScreen() {
       setAcceptLoading(null);
     }
   };
+
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refreshAll = useCallback(async () => {
+    if (!player?.id) return;
+    // Force-invalidate caches
+    _titlesCache = null; _awardsCache = null; _stickersCache = null;
+    await Promise.all([
+      loadFriends(true),
+      titlesApi.available().then((r) => { setTitles(r.titles); setCurrentTitle(r.current_title); }).catch(() => {}),
+      awardsApi.history().then((r) => setAwards(r.awards)).catch(() => {}),
+      stickersApi.list().then((r) => { setStickers(r.stickers); setEarnedCount(r.earned_count); }).catch(() => {}),
+      playersApi.getMe().then(setPlayer).catch(() => {}),
+    ]);
+  }, [player?.id]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await refreshAll();
+    setRefreshing(false);
+  }, [refreshAll]);
 
   // Fetch all profile data in parallel — uses TTL caches
   useEffect(() => {
@@ -332,7 +353,10 @@ export default function ProfileScreen() {
   const isPremium = player.is_premium ?? false;
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView
+      style={styles.container}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00E676" />}
+    >
       <View style={styles.usernameRow}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
           <Text style={styles.username}>{player.username ?? "Anonymous"}</Text>
