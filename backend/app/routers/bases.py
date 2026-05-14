@@ -92,19 +92,26 @@ def _check_and_trigger_generation(lat: float, lon: float, db) -> None:
     gh = _geohash_encode(lat, lon, 4)
     needs = db.rpc("region_needs_generation", {"p_geohash": gh}).execute()
     if needs.data:
-        # Trigger generation in background — import here to avoid circular
         try:
             import subprocess
             import sys
             import os
-            script = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "generate_region.py")
+            # The tools/ dir is at the project root, 3 levels up from this file
+            # (backend/app/routers/bases.py → ../../.. → project root)
+            project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+            script = os.path.join(project_root, "tools", "generate_region.py")
+            if not os.path.exists(script):
+                # Fallback: try relative to cwd (for Render where cwd = backend/)
+                script = os.path.join(os.getcwd(), "..", "tools", "generate_region.py")
             if os.path.exists(script):
                 subprocess.Popen(
                     [sys.executable, script, "--lat", str(lat), "--lon", str(lon), "--neighbors"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
-                log.info("Triggered region generation for geohash %s", gh)
+                log.info("Triggered region generation for geohash %s (script: %s)", gh, script)
+            else:
+                log.warning("generate_region.py not found — tried %s", script)
         except Exception:
             log.exception("Failed to trigger region generation")
 
