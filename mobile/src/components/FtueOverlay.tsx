@@ -233,6 +233,9 @@ export default function FtueOverlay() {
       <Pressable
         style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 }}
         onPress={() => setAgeConfirmed(!ageConfirmed)}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: ageConfirmed }}
+        accessibilityLabel="I am 13 years or older"
       >
         <View style={{
           width: 20, height: 20, borderRadius: 5, borderWidth: 2,
@@ -254,6 +257,11 @@ export default function FtueOverlay() {
       >
         <Text style={styles.btnText}>
           {saving ? "Saving..." : "Start playing"}
+        </Text>
+      </Pressable>
+      <Pressable onPress={() => { const { router } = require("expo-router"); router.push("/privacy"); }} style={{ marginTop: 8 }}>
+        <Text style={{ color: "#666", fontSize: 11, textAlign: "center", textDecorationLine: "underline" }}>
+          By continuing, you agree to our Privacy Policy
         </Text>
       </Pressable>
     </View>
