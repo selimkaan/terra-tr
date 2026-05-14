@@ -401,10 +401,11 @@ def insert_bases(db, geohash: str, bases: list, season_id: str, query_ms: int) -
         if existing.data:
             continue
 
-        # Insert base
+        # Insert base — use nearest city_id if available
+        city_id = getattr(generate_region, 'city_id', None)
         db.table("bases").insert({
             "id": base_id,
-            "city_id": None,  # global base, no city
+            "city_id": city_id,
             "name": b["name"],
             "type": b["type"],
             "location": f"SRID=4326;POINT({b['lon']} {b['lat']})",
@@ -534,10 +535,35 @@ def main():
         return
 
     db = get_supabase_client()
-    season_id = get_current_season_id(db)
+
+    # Find the nearest city for these coordinates to assign city_id and season
+    nearest_city_id = None
+    if args.lat is not None and args.lon is not None:
+        cities = db.table("cities").select("id, lat, lon").execute().data or []
+        georef = [c for c in cities if c.get("lat") is not None]
+        if georef:
+            import math
+            def _hav(la1, lo1, la2, lo2):
+                R = 6371.0
+                p1, p2 = math.radians(la1), math.radians(la2)
+                dp, dl = math.radians(la2 - la1), math.radians(lo2 - lo1)
+                a = math.sin(dp/2)**2 + math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
+                return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1-a))
+            nearest = min(georef, key=lambda c: _hav(args.lat, args.lon, c["lat"], c["lon"]))
+            nearest_city_id = nearest["id"]
+
+    # Use the nearest city's season, or fall back to any active season
+    season_id = None
+    if nearest_city_id:
+        season_id = get_current_season_id(db, nearest_city_id)
+    if not season_id:
+        season_id = get_current_season_id(db)
     if not season_id:
         print("ERROR: No active season. Create one first.", file=sys.stderr)
         sys.exit(1)
+
+    # Store city_id for base insertion
+    generate_region.city_id = nearest_city_id
 
     total = 0
     for cell in cells:

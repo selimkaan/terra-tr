@@ -87,33 +87,33 @@ def _geohash_encode(lat: float, lon: float, precision: int = 4) -> str:
     return "".join(result)
 
 
-def _check_and_trigger_generation(lat: float, lon: float, db) -> None:
-    """Check if the player's area needs base generation, trigger if needed."""
+def _check_and_trigger_generation(lat: float, lon: float, db) -> bool:
+    """Check if the player's area needs base generation, trigger if needed. Returns True if triggered."""
     gh = _geohash_encode(lat, lon, 4)
     needs = db.rpc("region_needs_generation", {"p_geohash": gh}).execute()
-    if needs.data:
-        try:
-            import subprocess
-            import sys
-            import os
-            # The tools/ dir is at the project root, 3 levels up from this file
-            # (backend/app/routers/bases.py → ../../.. → project root)
-            project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-            script = os.path.join(project_root, "tools", "generate_region.py")
-            if not os.path.exists(script):
-                # Fallback: try relative to cwd (for Render where cwd = backend/)
-                script = os.path.join(os.getcwd(), "..", "tools", "generate_region.py")
-            if os.path.exists(script):
-                subprocess.Popen(
-                    [sys.executable, script, "--lat", str(lat), "--lon", str(lon), "--neighbors"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                log.info("Triggered region generation for geohash %s (script: %s)", gh, script)
-            else:
-                log.warning("generate_region.py not found — tried %s", script)
-        except Exception:
-            log.exception("Failed to trigger region generation")
+    if not needs.data:
+        return False
+    try:
+        import subprocess
+        import sys
+        import os
+        project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+        script = os.path.join(project_root, "tools", "generate_region.py")
+        if not os.path.exists(script):
+            script = os.path.join(os.getcwd(), "..", "tools", "generate_region.py")
+        if os.path.exists(script):
+            subprocess.Popen(
+                [sys.executable, script, "--lat", str(lat), "--lon", str(lon), "--neighbors"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            log.info("Triggered region generation for geohash %s (script: %s)", gh, script)
+            return True
+        else:
+            log.warning("generate_region.py not found — tried %s", script)
+    except Exception:
+        log.exception("Failed to trigger region generation")
+    return False
 
 
 @router.get("")
@@ -136,18 +136,16 @@ def list_bases(
     radius_m = min(radius_m, 50_000)
 
     # Check if region needs generation (non-blocking)
-    _check_and_trigger_generation(lat, lon, db)
+    generating = _check_and_trigger_generation(lat, lon, db)
 
     if city_id:
         bases = _bases_near_point_legacy(city_id, lat, lon, radius_m, db)
-        # Fall back to global search if city-scoped returns nothing
-        # (player may have traveled to a different city)
         if not bases:
             bases = _bases_near_point_global(lat, lon, radius_m, db)
     else:
         bases = _bases_near_point_global(lat, lon, radius_m, db)
 
-    return {"bases": bases}
+    return {"bases": bases, "generating": generating}
 
 
 @router.get("/rising")

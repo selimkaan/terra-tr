@@ -3,7 +3,7 @@
  * Full Mapbox map in dev build. Fallback list view in Expo Go.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, View, Text, Pressable, Alert, FlatList, Vibration, Modal } from "react-native";
+import { StyleSheet, View, Text, Pressable, Alert, FlatList, Vibration, Modal, ActivityIndicator } from "react-native";
 import * as C from "../theme/colors";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -247,39 +247,53 @@ export default function MapScreen() {
     prevOwnedBaseIds.current = currentOwned;
   }, [bases, player?.id, player?.team_id]);
 
-  // Auto-detect city change when player has GPS — runs once on first GPS fix.
-  // If the nearest city differs from the player's current city, update it.
+  // Auto-detect city change on first GPS fix and when bases are empty (travel).
+  // Retries if geocoding fails (cityCheckDone stays false).
   const cityCheckDone = useRef(false);
   useEffect(() => {
     if (!player?.id || !userLat || !userLon || cityCheckDone.current) return;
-    cityCheckDone.current = true;
     playersApi.nearestCity(userLat, userLon)
       .then((r) => {
+        cityCheckDone.current = true; // only mark done on success
         if (r.city_id && r.city_id !== player.city_id) {
           playersApi.updateCity(r.city_id)
             .then(() => playersApi.getMe().then(setPlayer).catch(() => {}))
             .catch(() => {});
         }
       })
-      .catch(() => {});
+      .catch(() => {}); // leave cityCheckDone false so it retries next GPS update
   }, [player?.id, userLat, userLon]);
 
   // Fetch bases on mount and when GPS first resolves, then refresh every 5min.
   // Uses refs so the interval always reads the latest GPS coords, not the mount-time snapshot.
   const hasCoords = userLat != null && userLon != null;
+  const [basesGenerating, setBasesGenerating] = useState(false);
   useEffect(() => {
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
     const fetchBases = () => {
       const lat = latRef.current;
       const lon = lonRef.current;
-      if (lat == null || lon == null) return; // wait for GPS fix
-      basesApi.list(cityId, lat, lon).then((res) => setBases(res.bases)).catch((err) => {
+      if (lat == null || lon == null) return;
+      basesApi.list(cityId, lat, lon).then((res: any) => {
+        setBases(res.bases);
+        const generating = res.generating === true;
+        setBasesGenerating(generating);
+        // If bases are empty and generation was triggered, poll every 10s until bases appear
+        if (res.bases.length === 0 && generating && pollInterval) {
+          clearInterval(pollInterval);
+          pollInterval = setInterval(fetchBases, 10_000);
+        } else if (res.bases.length > 0 && pollInterval) {
+          clearInterval(pollInterval);
+          pollInterval = setInterval(fetchBases, 300_000);
+        }
+      }).catch((err: any) => {
         if (__DEV__) console.error("[MapScreen] bases fetch failed:", err?.message ?? err);
       });
     };
     hasFetchedBases.current = true;
     fetchBases();
-    const interval = setInterval(fetchBases, 300_000); // 5min fallback; realtime handles fast updates
-    return () => clearInterval(interval);
+    pollInterval = setInterval(fetchBases, 300_000);
+    return () => { if (pollInterval) clearInterval(pollInterval); };
   }, [cityId, hasCoords]);
 
   const handleStartCapture = useCallback(async (base: Base) => {
@@ -1124,6 +1138,12 @@ export default function MapScreen() {
 
   return (
     <View style={styles.container}>
+      {basesGenerating && bases.length === 0 && (
+        <View style={styles.generatingBanner}>
+          <ActivityIndicator color="#00E676" size="small" />
+          <Text style={styles.generatingText}>Discovering bases in your area...</Text>
+        </View>
+      )}
       <MapboxGL.MapView
         style={styles.map}
         styleURL="mapbox://styles/mapbox/dark-v11"
@@ -1576,6 +1596,27 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.BG_PRIMARY, paddingTop: 56 },
   map: { flex: 1 },
+  generatingBanner: {
+    position: "absolute",
+    top: 100,
+    left: 20,
+    right: 20,
+    zIndex: 100,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#1A2A1A",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#00E67644",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  generatingText: {
+    color: "#00E676",
+    fontSize: 14,
+    fontWeight: "600",
+  },
   hud: {
     position: "absolute",
     top: 56,
