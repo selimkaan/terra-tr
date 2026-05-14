@@ -1,9 +1,9 @@
 import logging
 from datetime import date
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, field_validator
 from app.database import get_db
-from app.auth import get_current_player
+from app.auth import get_current_player, invalidate_player_cache
 from app.cache import BoundedTTLCache
 from app.validation import validate_lat_lon
 
@@ -133,6 +133,10 @@ def list_bases(
 
     if city_id:
         bases = _bases_near_point_legacy(city_id, lat, lon, radius_m, db)
+        # Fall back to global search if city-scoped returns nothing
+        # (player may have traveled to a different city)
+        if not bases:
+            bases = _bases_near_point_global(lat, lon, radius_m, db)
     else:
         bases = _bases_near_point_global(lat, lon, radius_m, db)
 

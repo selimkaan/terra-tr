@@ -119,10 +119,11 @@ def nearest_city(
     }).execute()
 
     # Create the first season for this city
+    from datetime import datetime, timezone as tz
     db.table("seasons").insert({
         "city_id": city_id,
         "season_num": 1,
-        "started_at": "now()",
+        "started_at": datetime.now(tz.utc).isoformat(),
     }).execute()
 
     log.info("AUTO-CREATED city: %s (%s) at %.4f, %.4f tz=%s", city_id, geo["city"], lat, lon, tz)
@@ -258,6 +259,28 @@ def create_account(
 @router.get("/me")
 def get_me(player: dict = Depends(get_current_player)):
     return player
+
+
+class UpdateCityRequest(BaseModel):
+    city_id: str
+
+
+@router.post("/me/city")
+def update_city(
+    body: UpdateCityRequest,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    """Update the player's city when they travel to a new location."""
+    if body.city_id == player.get("city_id"):
+        return {"city_id": body.city_id}
+    # Verify city exists
+    city = db.table("cities").select("id").eq("id", body.city_id).maybe_single().execute()
+    if not city.data:
+        raise HTTPException(status_code=404, detail="City not found")
+    db.table("players").update({"city_id": body.city_id}).eq("id", player["id"]).execute()
+    invalidate_player_cache(player["auth_id"])
+    return {"city_id": body.city_id}
 
 
 class ChangeUsernameRequest(BaseModel):

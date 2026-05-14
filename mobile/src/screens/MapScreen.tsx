@@ -247,6 +247,23 @@ export default function MapScreen() {
     prevOwnedBaseIds.current = currentOwned;
   }, [bases, player?.id, player?.team_id]);
 
+  // Auto-detect city change when player has GPS — runs once on first GPS fix.
+  // If the nearest city differs from the player's current city, update it.
+  const cityCheckDone = useRef(false);
+  useEffect(() => {
+    if (!player?.id || !userLat || !userLon || cityCheckDone.current) return;
+    cityCheckDone.current = true;
+    playersApi.nearestCity(userLat, userLon)
+      .then((r) => {
+        if (r.city_id && r.city_id !== player.city_id) {
+          playersApi.updateCity(r.city_id)
+            .then(() => playersApi.getMe().then(setPlayer).catch(() => {}))
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [player?.id, userLat, userLon]);
+
   // Fetch bases on mount and when GPS first resolves, then refresh every 5min.
   // Uses refs so the interval always reads the latest GPS coords, not the mount-time snapshot.
   const hasCoords = userLat != null && userLon != null;

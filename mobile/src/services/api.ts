@@ -95,6 +95,8 @@ export const playersApi = {
     request<Player>("POST", "/v1/players/me/color", { color }),
   changeUsername: (username: string) =>
     request<{ username: string }>("POST", "/v1/players/me/username", { username }),
+  updateCity: (cityId: string) =>
+    request<{ city_id: string }>("POST", "/v1/players/me/city", { city_id: cityId }),
   deleteAccount: () =>
     request<{ status: string }>("DELETE", "/v1/players/me"),
   search: (username: string) =>
