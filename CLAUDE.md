@@ -84,8 +84,8 @@ terra/
 
 ## Key Systems (build in this order)
 
-1. **GPS presence layer** — foreground-only location tracking, base radius detection (~30m), 5km district map
-2. **Capture loop** — instant proximity capture; be within 30m and tap capture
+1. **GPS presence layer** — foreground-only location tracking, base radius detection (~100m), 5km district map
+2. **Capture loop** — instant proximity capture; be within 100m and tap capture
 3. **Team system** — user-created, name + color, 1.5km GPS check at join, max 5 players, team chat
 4. **Points & scoring** — hourly passive tick, capture/retake bonuses, corridor bonus, visit bonus, capture tokens
 5. **Leaderboards** — team standings (total pts) + personal standings (individual pts), both district-scoped 5km
@@ -119,7 +119,7 @@ See `design/design-decisions.md` for full rationale. Summary:
 - **GPS anti-spoofing** — layered detection (device + speed gate + community) ✅
 - **Team formation** — user-created, name + color only (no factions), 1.5km GPS check at join time, playable as team of 1 from day one, max 5 players, diminishing returns 1.0×–2.2× ✅
 - **Competitive balance** — 5 capture tokens/day flat, corridor bonus (+25–100% passive on connected bases, applies to solo players too) ✅
-- **Capture** — instant on proximity; be within 30m during 08:00–20:00 and tap capture ✅
+- **Capture** — instant on proximity; be within 100m during 08:00–20:00 and tap capture ✅
 - **Team chat** — text only, last 50 messages, 7-day retention, system messages for game events ✅
 - **Season = month** — resets 1st of month; top team gets District Champions trophy; permanent on every team member's profile ✅
 - **Leaderboards** — team (total pts) + personal (individual pts); both 5km district-scoped; monthly reset ✅

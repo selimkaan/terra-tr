@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     environment: str = "development"
 
     # Game constants
-    capture_radius_m: int = 30
+    capture_radius_m: int = 100
     capture_tokens_per_day: int = 5
     capture_window_start: int = 8         # 08:00 local
     capture_window_end: int = 20          # 20:00 local

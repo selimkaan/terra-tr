@@ -2,14 +2,14 @@
  * Auto-capture / visit hook.
  *
  * AUTO-CAPTURE (premium only):
- *   Fires POST /capture/start when entering 30m of a capturable base. No tap needed.
+ *   Fires POST /capture/start when entering 100m of a capturable base. No tap needed.
  *
  * AUTO-FORTIFY (premium only):
- *   Fires POST /capture/fortify when entering 30m of an unfertified own/teammate base.
+ *   Fires POST /capture/fortify when entering 100m of an unfertified own/teammate base.
  *   No tap needed.
  *
  * AUTO-VISIT (premium only):
- *   Automatically starts the visit clock when entering 30m of a visitable base.
+ *   Automatically starts the visit clock when entering 100m of a visitable base.
  *   Awards +10 pts immediately on first visit, then +3 pts/hr passively until base changes hands.
  *
  * MANUAL CAPTURE / FORTIFY / VISIT (free players):
@@ -27,7 +27,7 @@ import { captureApi, visitApi, playersApi, basesApi, Base, type Player } from ".
 import { distanceM } from "../utils/geo";
 import { useGameStore } from "../store/useGameStore";
 
-const CAPTURE_RADIUS_M    = 30;
+const CAPTURE_RADIUS_M    = 100;
 const CAPTURE_COOLDOWN_MS = 15_000;
 const VISIT_INTERVAL_MS   = 60 * 60 * 1000; // 3 pts per hour
 

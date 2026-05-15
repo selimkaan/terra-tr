@@ -115,7 +115,7 @@ export default function BasePanelSheet({
   // Require GPS accuracy ≤ 50m for capture actions — too coarse and the
   // reported position could be outside the 30m capture radius entirely.
   const gpsGoodEnough = gpsAccuracy === null || gpsAccuracy <= 50;
-  const physicallyClose = distM !== null && distM <= 30;
+  const physicallyClose = distM !== null && distM <= 100;
   const inRange = physicallyClose && gpsGoodEnough;
   const isNeutral = !base.team_id && !base.captured_by;
 
@@ -354,7 +354,7 @@ export default function BasePanelSheet({
           <View style={styles.fortifiedExplainer}>
             <Text style={styles.fortifiedExplainerTitle}>🔒 Fortified today</Text>
             <Text style={styles.fortifiedExplainerBody}>
-              You can't capture this base today, but you can still visit to earn points. Walk within 30m and tap Visit — you'll earn +10 pts on arrival, then +3 pts/hr until someone else captures it.
+              You can't capture this base today, but you can still visit to earn points. Walk within 100m and tap Visit — you'll earn +10 pts on arrival, then +3 pts/hr until someone else captures it.
             </Text>
             <Text style={styles.fortifiedExplainerTomorrow}>
               Try to capture it tomorrow morning before {base.captured_by_username ?? "the holder"} fortifies again.
@@ -470,7 +470,7 @@ export default function BasePanelSheet({
                   </Pressable>
               ) : (
                 <View style={[styles.btn, styles.btnOwned]}>
-                  <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 30m to fortify</Text>
+                  <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 100m to fortify</Text>
                 </View>
               )}
               {inRange && (
@@ -505,7 +505,7 @@ export default function BasePanelSheet({
                 )
               ) : (
                 <View style={[styles.btn, styles.btnOwned]}>
-                  <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 30m to visit</Text>
+                  <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 100m to visit</Text>
                 </View>
               )}
 
@@ -547,7 +547,7 @@ export default function BasePanelSheet({
                 )
               ) : (
                 <View style={[styles.btn, styles.btnOwned]}>
-                  <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 30m to capture</Text>
+                  <Text style={[styles.btnText, styles.btnTextMuted]}>Get within 100m to capture</Text>
                 </View>
               )}
               {base.captured_by && inRange && (

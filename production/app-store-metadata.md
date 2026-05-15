@@ -25,7 +25,7 @@ Terra turns your real neighborhood into a competitive territory war. Real city l
 
 **HOW IT WORKS**
 
-Walk within 30 meters of any base and tap Capture. It's yours until someone else takes it. Every base you hold earns passive points every hour. Connect nearby bases to form corridors and multiply your earnings up to 2x.
+Walk within 100 meters of any base and tap Capture. It's yours until someone else takes it. Every base you hold earns passive points every hour. Connect nearby bases to form corridors and multiply your earnings up to 2x.
 
 **COMPETE WITH YOUR NEIGHBORHOOD**
 
