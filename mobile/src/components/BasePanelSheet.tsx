@@ -113,7 +113,7 @@ export default function BasePanelSheet({
 
   const today = todayStr();
   // Require GPS accuracy ≤ 50m for capture actions — too coarse and the
-  // reported position could be outside the 30m capture radius entirely.
+  // reported position could be outside the 100m capture radius entirely.
   const gpsGoodEnough = gpsAccuracy === null || gpsAccuracy <= 50;
   const physicallyClose = distM !== null && distM <= 100;
   const inRange = physicallyClose && gpsGoodEnough;

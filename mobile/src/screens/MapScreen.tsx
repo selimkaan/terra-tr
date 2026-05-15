@@ -657,11 +657,11 @@ export default function MapScreen() {
     if (ftueStep >= 4 && navTarget) clearNav();
   }, [ftueStep]);
 
-  // Auto-arrive: clear nav + open base panel when within 30m of target
+  // Auto-arrive: clear nav + open base panel when within 100m of target
   useEffect(() => {
     if (!navTarget || !userLat || !userLon) return;
     const d = distanceM(userLat, userLon, navTarget.lat, navTarget.lon);
-    if (d <= 30) {
+    if (d <= 100) {
       setSelectedBase(navTarget);
       clearNav();
     }

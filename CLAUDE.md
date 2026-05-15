@@ -131,7 +131,7 @@ See `design/design-decisions.md` for full rationale. Summary:
 - **Morning summary** — single daily push at 07:45 local time; bases held, points earned, vulnerable bases; skipped if inactive 7+ days ✅
 - **Solo path + friend system** — solo play from day one, points carry over; add friends by username/QR/proximity; request/invite to join team; captain approval gate ✅
 - **Base ownership model** — all bases start neutral, no pre-assigned factions; bases persist until physically captured; 24hr lock still applies per capture event ✅
-- **Territory visit bonus** — visit any held base (30m radius) = +1 pt/hr while in range, repeatable ~hourly; owners can visit their own base; max 3 unique bases per player per day ✅
+- **Territory visit bonus** — visit any held base (100m radius) = +1 pt/hr while in range, repeatable ~hourly; owners can visit their own base; max 3 unique bases per player per day ✅
 - **Stronghold marker** — base held 7 consecutive days gets visual upgrade; visible to all; enemies earn +20 pts bonus for capturing it ✅
 - **District standings** — weekly top-5 leaderboard within 5km radius; resets Monday; no global leaderboard ✅
 - **Foreground-only tracking** — no background GPS; app open = playing, app closed = not playing; passive points and notifications are server-side ✅

@@ -5,7 +5,7 @@
  *   0 — inactive (explainer not yet seen)
  *   1 — "Find your nearest base" — pulsing arrow + distance to nearest capturable base
  *   2 — "Get closer" — shown when player is moving toward nearest base but not yet in range
- *   3 — "Capture it!" — shown when player is within 30m of a capturable base
+ *   3 — "Capture it!" — shown when player is within 100m of a capturable base
  *   4 — post-first-capture celebration + account creation
  *   5 — done (never show again)
  */
@@ -80,7 +80,7 @@ export default function FtueOverlay() {
   // Auto-advance FTUE steps 1-3 based on proximity
   useEffect(() => {
     if (ftueStep < 1 || ftueStep > 3 || !nearest) return;
-    if (nearest.dist <= 30) {
+    if (nearest.dist <= 100) {
       if (ftueStep !== 3) setFtueStep(3);
     } else if (nearest.dist <= 200) {
       if (ftueStep !== 2) setFtueStep(2);
@@ -100,7 +100,7 @@ export default function FtueOverlay() {
         ? bearing(userLat, userLon, nearest.base.lat, nearest.base.lon)
         : 0;
     const arrow = arrowChar(dir);
-    const inRange = nearest.dist <= 30;
+    const inRange = nearest.dist <= 100;
 
     return (
       <Animated.View

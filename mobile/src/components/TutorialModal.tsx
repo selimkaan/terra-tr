@@ -34,7 +34,7 @@ const SECTIONS: Section[] = [
   {
     icon: "⚡",
     title: "Capturing a Base",
-    body: "Get within 30 m of a base and tap Capture — ownership transfers instantly and the base locks until midnight. You cannot capture your own base or a teammate's base. Captures are only allowed between 08:00 and 20:00 local time.\n\nPremium: capture and fortify trigger automatically when you walk within range — no tap needed.",
+    body: "Get within 100m of a base and tap Capture — ownership transfers instantly and the base locks until midnight. You cannot capture your own base or a teammate's base. Captures are only allowed between 08:00 and 20:00 local time.\n\nPremium: capture and fortify trigger automatically when you walk within range — no tap needed.",
   },
   {
     icon: "🪙",
@@ -49,7 +49,7 @@ const SECTIONS: Section[] = [
   {
     icon: "🔒",
     title: "Fortification",
-    body: "Capturing a base auto-fortifies it — locked until midnight. To keep it locked tomorrow, walk within 30 m and tap Fortify. Each consecutive day you hold a base adds +1 pt/hr to your passive rate.\n\nFortification blocks captures but does not freeze the capture value — it still rises +10 overnight.\n\nFortifying your own base: +20 pts.\nFortifying a teammate's base: +30 pts.\n\nPremium: fortify triggers automatically on range entry.",
+    body: "Capturing a base auto-fortifies it — locked until midnight. To keep it locked tomorrow, walk within 100m and tap Fortify. Each consecutive day you hold a base adds +1 pt/hr to your passive rate.\n\nFortification blocks captures but does not freeze the capture value — it still rises +10 overnight.\n\nFortifying your own base: +20 pts.\nFortifying a teammate's base: +30 pts.\n\nPremium: fortify triggers automatically on range entry.",
   },
   {
     icon: "⭐",
@@ -94,7 +94,7 @@ const SECTIONS: Section[] = [
   {
     icon: "🦶",
     title: "Visit Bonus",
-    body: "Walk within 30 m of any held base and tap Visit to earn +10 pts on arrival, then +3 pts/hr passively until someone captures the base. No need to stay nearby — just register once by walking there.\n\nWorks on your own bases, teammate bases, and locked enemy bases.\n\nPremium: visit starts automatically on range entry.\n\nMax 3 unique bases per day.",
+    body: "Walk within 100m of any held base and tap Visit to earn +10 pts on arrival, then +3 pts/hr passively until someone captures the base. No need to stay nearby — just register once by walking there.\n\nWorks on your own bases, teammate bases, and locked enemy bases.\n\nPremium: visit starts automatically on range entry.\n\nMax 3 unique bases per day.",
   },
   {
     icon: "🌅",

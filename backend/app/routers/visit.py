@@ -6,7 +6,7 @@ POST /visit/claim
 Awards +10 pts on first visit per base per day, then +3 pts/hr for each subsequent claim.
 
 Server enforces:
-  1. Proximity — player must be within 30m of the base.
+  1. Proximity — player must be within 100m of the base.
   2. Rate limit — minimum 55 min between awards for the same (player, base) pair.
      (55 min rather than 60 to tolerate minor clock drift on the client.)
   3. Daily base cap — max 3 unique bases per player per day.
@@ -115,7 +115,7 @@ def claim_visit(
             )
         # No proximity check — already registered, earns passively
     else:
-        # First visit: must be within 30m
+        # First visit: must be within 100m
         if dist_m > settings.capture_radius_m:
             raise HTTPException(
                 status_code=400,

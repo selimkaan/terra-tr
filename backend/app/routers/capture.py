@@ -6,7 +6,7 @@ POST /capture/fortify — player fortifies their own base (or a teammate's).
 
 Capture rules:
 - Only allowed between 08:00–20:00 local time (player's city timezone).
-- Within 30m of the base.
+- Within 100m of the base.
 - Player must have >= 1 capture token (free = 5/day, premium = 20/day).
 - Cannot capture your own base or a teammate's base.
 - Cannot capture a fortified base.
@@ -19,7 +19,7 @@ Capture rules:
 - Subsequent captures same day are blocked by the auto-fortify.
 
 Fortify rules:
-- Within 30m of the base.
+- Within 100m of the base.
 - Must be owner or teammate of the owner.
 - Sets fortified_until = today, blocking all captures until midnight.
 - capture_bonus_pts still rises overnight (fortification does NOT freeze it).
