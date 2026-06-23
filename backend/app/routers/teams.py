@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from haversine import haversine, Unit
 from pydantic import BaseModel, field_validator
 
+from postgrest.exceptions import APIError
+
 from app.config import settings
 from app.database import get_db
 from app.auth import get_current_player, invalidate_player_cache
@@ -88,7 +90,7 @@ def create_team(
             "member_count": 1,
             "join_code": join_code,
         }).execute()
-    except Exception:
+    except APIError:
         # UNIQUE (city_id, name) constraint violation from concurrent request
         raise HTTPException(status_code=409, detail="Team name already taken in this city")
 
