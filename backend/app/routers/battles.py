@@ -412,9 +412,10 @@ def approve_battle(
     battle_id: str,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
+    _=Depends(rate_limit("battle_respond", 20, 60)),
 ):
     """Backward-compat alias for respond(accept=True)."""
-    return respond_battle(battle_id, RespondBody(accept=True), player, db)
+    return respond_battle(battle_id, RespondBody(accept=True), player, db, _)
 
 
 @router.post("/{battle_id}/decline")
@@ -422,9 +423,10 @@ def decline_battle(
     battle_id: str,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
+    _=Depends(rate_limit("battle_respond", 20, 60)),
 ):
     """Backward-compat alias for respond(accept=False)."""
-    return respond_battle(battle_id, RespondBody(accept=False), player, db)
+    return respond_battle(battle_id, RespondBody(accept=False), player, db, _)
 
 
 @router.get("")

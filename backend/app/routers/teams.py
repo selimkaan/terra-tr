@@ -72,21 +72,25 @@ def create_team(
     if not city_check.data:
         raise HTTPException(status_code=404, detail="City not found")
 
-    # Team name uniqueness
+    # Team name uniqueness (pre-check + constraint catch for concurrent requests)
     existing = db.table("teams").select("id").eq("city_id", body.city_id).eq("name", body.name).maybe_single().execute()
     if existing.data:
         raise HTTPException(status_code=409, detail="Team name already taken in this city")
 
     # Create team
     join_code = _generate_join_code(db)
-    team = db.table("teams").insert({
-        "city_id": body.city_id,
-        "name": body.name,
-        "color": body.color,
-        "captain_id": player["id"],
-        "member_count": 1,
-        "join_code": join_code,
-    }).execute()
+    try:
+        team = db.table("teams").insert({
+            "city_id": body.city_id,
+            "name": body.name,
+            "color": body.color,
+            "captain_id": player["id"],
+            "member_count": 1,
+            "join_code": join_code,
+        }).execute()
+    except Exception:
+        # UNIQUE (city_id, name) constraint violation from concurrent request
+        raise HTTPException(status_code=409, detail="Team name already taken in this city")
 
     team_id = team.data[0]["id"]
 
