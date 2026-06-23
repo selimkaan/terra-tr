@@ -1063,9 +1063,21 @@ export default function MapScreen() {
             </Pressable>
           )}
           ListEmptyComponent={
-            <Text style={styles.empty}>
-              {player?.city_id ? "Loading bases..." : "No city selected"}
-            </Text>
+            <View style={{ alignItems: "center", paddingTop: 32 }}>
+              {basesGenerating ? (
+                <>
+                  <ActivityIndicator color="#00E676" size="small" style={{ marginBottom: 12 }} />
+                  <Text style={styles.empty}>Discovering bases in your area...</Text>
+                  <Text style={[styles.empty, { fontSize: 12, color: "#555", marginTop: 4 }]}>
+                    This takes about 30 seconds for a new region
+                  </Text>
+                </>
+              ) : (
+                <Text style={styles.empty}>
+                  {player?.city_id ? "No bases found nearby" : "Enable location to find bases"}
+                </Text>
+              )}
+            </View>
           }
         />
         {hudTokens}

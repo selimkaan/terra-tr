@@ -73,5 +73,6 @@ def invalidate_all(city_id: str | None, auth_id: str | None = None) -> None:
         invalidate_leaderboard_cache(city_id)
     else:
         # Global player — clear all leaderboard caches
-        from app.routers.leaderboard import _LEADERBOARD_CACHE
+        from app.routers.leaderboard import _LEADERBOARD_CACHE, _PPH_CACHE
         _LEADERBOARD_CACHE.clear()
+        _PPH_CACHE.clear()

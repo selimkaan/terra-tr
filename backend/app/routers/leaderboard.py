@@ -18,6 +18,11 @@ _LEADERBOARD_CACHE = BoundedTTLCache(max_size=128, ttl=60)
 # Cache for own-team/own-player fallback lookups (avoids DB hit on every request).
 _OWN_TEAM_CACHE = BoundedTTLCache(max_size=256, ttl=30)
 
+# Separate cache for pts_per_hour (corridor BFS results).  Corridor topology
+# only changes on capture/fortify, which is far less frequent than leaderboard
+# views — so a 300s TTL avoids redundant O(n²) BFS recomputations.
+_PPH_CACHE = BoundedTTLCache(max_size=128, ttl=300)
+
 CITY_RADIUS_M = 100_000  # 100 km — effectively captures all bases in any city
 
 
@@ -74,22 +79,36 @@ def _fetch_player_trophy_counts(db, player_ids: list[str]) -> dict[str, int]:
 
 def _fetch_team_pts_per_hour(db, city_id: str | None) -> dict[str, float]:
     """Call the DB-side corridor BFS to get pts_per_hour per team.
-    If city_id is None, uses the global variant (all cities)."""
+    Results are cached in _PPH_CACHE (300s) to avoid redundant BFS on every
+    leaderboard request.  If city_id is None, uses the global variant."""
+    cache_key = f"team_pph:{city_id or 'global'}"
+    cached = _PPH_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     if city_id:
         rows = db.rpc("compute_team_pts_per_hour", {"p_city_id": city_id}).execute().data or []
     else:
         rows = db.rpc("compute_team_pts_per_hour_global", {}).execute().data or []
-    return {r["r_team_id"]: float(r["r_pts_per_hour"]) for r in rows}
+    result = {r["r_team_id"]: float(r["r_pts_per_hour"]) for r in rows}
+    _PPH_CACHE.set(cache_key, result)
+    return result
 
 
 def _fetch_player_pts_per_hour(db, city_id: str | None) -> dict[str, float]:
     """Call the DB-side corridor BFS to get pts_per_hour per player.
-    If city_id is None, uses the global variant (all cities)."""
+    Results are cached in _PPH_CACHE (300s) to avoid redundant BFS on every
+    leaderboard request.  If city_id is None, uses the global variant."""
+    cache_key = f"player_pph:{city_id or 'global'}"
+    cached = _PPH_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     if city_id:
         rows = db.rpc("compute_player_pts_per_hour", {"p_city_id": city_id}).execute().data or []
     else:
         rows = db.rpc("compute_player_pts_per_hour_global", {}).execute().data or []
-    return {r["r_player_id"]: float(r["r_pts_per_hour"]) for r in rows}
+    result = {r["r_player_id"]: float(r["r_pts_per_hour"]) for r in rows}
+    _PPH_CACHE.set(cache_key, result)
+    return result
 
 
 # ── Seasonal leaderboard endpoints ───────────────────────────────────────────

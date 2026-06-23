@@ -48,12 +48,17 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS: allow_origins=["*"] + allow_credentials=True is rejected by browsers.
-# Use permissive origins without credentials for now (mobile app uses Bearer tokens,
-# not cookies, so allow_credentials is not needed).
+# CORS: read allowed origins from CORS_ORIGINS env var (comma-separated).
+# Defaults to ["*"] when unset, which is fine for development.
+# In production, set e.g. CORS_ORIGINS=https://app.terra.game,https://admin.terra.game
+cors_origins = (
+    os.environ.get("CORS_ORIGINS", "").split(",")
+    if os.environ.get("CORS_ORIGINS")
+    else ["*"]
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
