@@ -28,7 +28,7 @@ Fortify rules:
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, model_validator
 import httpx
@@ -223,7 +223,32 @@ def start_capture(
         )
         raise
 
-    # 3. Execute entire capture flow in ONE DB round trip via do_capture RPC
+    # 3. Idempotency — reject duplicate capture within 10s (network retransmit)
+    recent_capture = (
+        db.table("capture_events")
+        .select("id, points_awarded")
+        .eq("player_id", player["id"])
+        .eq("base_id", body.base_id)
+        .gte("created_at", (now - timedelta(seconds=10)).isoformat())
+        .limit(1)
+        .maybe_single()
+        .execute()
+    )
+    if recent_capture.data:
+        return {
+            "outcome":               "already_processed",
+            "points_awarded":        recent_capture.data.get("points_awarded", 0),
+            "bonus_already_claimed": True,
+            "daily_bonus":           0,
+            "base_id":               body.base_id,
+            "is_lucky":              False,
+            "is_koth":               False,
+            "bounty_bonus":          0,
+            "is_ghost":              False,
+            "multiplier":            1.0,
+        }
+
+    # 4. Execute entire capture flow in ONE DB round trip via do_capture RPC
     result = db.rpc("do_capture", {
         "p_player_id":        player["id"],
         "p_team_id":          player.get("team_id"),
@@ -331,6 +356,27 @@ def fortify_base(
 
     # Speed gate — same anti-spoofing check as capture
     check_speed_gate(player, body.lat, body.lon)
+
+    # Idempotency — reject duplicate fortify within 10s (network retransmit)
+    now = datetime.now(timezone.utc)
+    recent_fortify = (
+        db.table("base_history")
+        .select("id")
+        .eq("player_id", player["id"])
+        .eq("base_id", body.base_id)
+        .eq("action", "fortify")
+        .gte("created_at", (now - timedelta(seconds=10)).isoformat())
+        .limit(1)
+        .maybe_single()
+        .execute()
+    )
+    if recent_fortify.data:
+        return {
+            "outcome":         "already_processed",
+            "base_id":         body.base_id,
+            "fortified_until": today,
+            "points_awarded":  0,
+        }
 
     # Execute entire fortify flow in ONE DB round trip via do_fortify RPC
     result = db.rpc("do_fortify", {

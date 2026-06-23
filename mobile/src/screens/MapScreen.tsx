@@ -856,7 +856,7 @@ export default function MapScreen() {
   }, [bases]);
 
   const hudTokens = (
-    <View style={styles.hud}>
+    <View style={styles.hud} accessibilityRole="summary" accessibilityLabel="Game status">
       {playerRank > 0 && (
         <>
           <View style={styles.hudRow}>
@@ -897,7 +897,7 @@ export default function MapScreen() {
         </Text>
       </View>
       <View style={styles.hudDivider} />
-      <Pressable style={styles.hudRow} onPress={() => setSeasonInfoVisible(true)} hitSlop={4}>
+      <Pressable style={styles.hudRow} onPress={() => setSeasonInfoVisible(true)} hitSlop={4} accessibilityLabel={`Season info, ${player?.season_points ?? 0} points, ${seasonDaysLeft} days left`} accessibilityRole="button">
         <Text style={[styles.hudLabel, styles.hudLabelTappable]}>Season ›</Text>
         <View style={{ alignItems: "flex-end" }}>
           <Text style={styles.hudValue}>{player?.season_points ?? 0} pts</Text>
@@ -910,13 +910,13 @@ export default function MapScreen() {
   );
 
   const tutorialButton = (
-    <Pressable style={styles.tutorialBtn} onPress={() => setTutorialVisible(true)} hitSlop={8}>
+    <Pressable style={styles.tutorialBtn} onPress={() => setTutorialVisible(true)} hitSlop={8} accessibilityLabel="How to play" accessibilityRole="button">
       <Text style={styles.tutorialBtnText}>?</Text>
     </Pressable>
   );
 
   const activityButton = (
-    <Pressable style={styles.activityBtn} onPress={() => { setActivityVisible(true); setUnreadBadge(0); }} hitSlop={8}>
+    <Pressable style={styles.activityBtn} onPress={() => { setActivityVisible(true); setUnreadBadge(0); }} hitSlop={8} accessibilityLabel={`Notifications${unreadBadge > 0 ? `, ${unreadBadge} unread` : ""}`} accessibilityRole="button">
       <Text style={styles.activityBtnText}>🔔</Text>
       {unreadBadge > 0 && (
         <View style={styles.unreadBadge}>
@@ -1040,6 +1040,8 @@ export default function MapScreen() {
                 lostBaseIds.has(b.id) && styles.baseRowLost,
               ]}
               onPress={() => setSelectedBase(b)}
+              accessibilityLabel={`${b.name}, ${b.team_name ?? "Neutral"}, ${b.type}${b.is_stronghold ? ", Stronghold" : ""}`}
+              accessibilityRole="button"
             >
               <View style={[
                 styles.dot,

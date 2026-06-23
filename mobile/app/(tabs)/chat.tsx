@@ -100,11 +100,19 @@ export default function ChatScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00E676" />}
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
         renderItem={({ item: m }) => (
-          <View style={[
-            styles.bubble,
-            m.type === "system" && styles.systemBubble,
-            m.player_id === player.id && styles.ownBubble,
-          ]}>
+          <View
+            style={[
+              styles.bubble,
+              m.type === "system" && styles.systemBubble,
+              m.player_id === player.id && styles.ownBubble,
+            ]}
+            accessibilityLabel={
+              m.type === "system"
+                ? `System: ${m.body}`
+                : `${m.player_id === player.id ? "You" : m.players?.username ?? "Unknown"}: ${m.body}`
+            }
+            accessibilityRole="text"
+          >
             {m.type !== "system" && m.player_id !== player.id && (
               <Text style={styles.sender}>{m.players?.username ?? "?"}</Text>
             )}
@@ -127,7 +135,7 @@ export default function ChatScreen() {
           onSubmitEditing={send}
           maxLength={500}
         />
-        <Pressable style={styles.sendBtn} onPress={send}>
+        <Pressable style={styles.sendBtn} onPress={send} accessibilityLabel="Send message" accessibilityRole="button">
           <Text style={styles.sendText}>Send</Text>
         </Pressable>
       </View>

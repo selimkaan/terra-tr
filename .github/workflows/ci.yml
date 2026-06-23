@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Syntax check — compile all Python files
+        run: |
+          find backend -name '*.py' -print0 | xargs -0 python -m py_compile
+          echo "All Python files compile successfully."
+
+      - name: Lint with ruff (optional)
+        continue-on-error: true
+        run: |
+          pip install ruff
+          ruff check backend/

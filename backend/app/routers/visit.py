@@ -77,9 +77,9 @@ def claim_visit(
     if not base.data.get("captured_by"):
         raise HTTPException(status_code=400, detail="Can only claim visit bonus on held bases")
 
-    # 4. Proximity check — only required on first visit of the day.
-    #    Once registered, subsequent hourly claims don't require proximity;
-    #    the player earns +3 pts/hr until the base changes hands.
+    # 4. Proximity check — required on EVERY claim (first and subsequent).
+    #    Prevents teleport-away abuse where a player registers at a base
+    #    then moves away and keeps claiming passively.
     dist_m = haversine(
         (base.data["lat"], base.data["lon"]),
         (body.lat, body.lon),
@@ -97,9 +97,8 @@ def claim_visit(
         .execute()
     )
 
-    # GPS speed gate — only checked on first visit (subsequent claims don't require proximity)
-    if not existing.data:
-        check_speed_gate(player, body.lat, body.lon, now)
+    # GPS speed gate — checked on EVERY claim to prevent teleport-away abuse
+    check_speed_gate(player, body.lat, body.lon, now)
 
     if existing.data:
         # 3a. Rate limit — reject if claimed less than 55 min ago
@@ -113,7 +112,12 @@ def claim_visit(
                 status_code=429,
                 detail=f"Visit already claimed — come back in ~{wait_min} min",
             )
-        # No proximity check — already registered, earns passively
+        # Proximity check — must still be within range on subsequent claims
+        if dist_m > settings.capture_radius_m:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Too far from base ({dist_m:.0f}m, max {settings.capture_radius_m}m)",
+            )
     else:
         # First visit: must be within 100m
         if dist_m > settings.capture_radius_m:

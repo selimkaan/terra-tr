@@ -2,6 +2,7 @@
 Player bootstrap — handles anonymous play (FTUE) and account creation.
 """
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone as dt_tz, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials
 import logging
@@ -12,6 +13,7 @@ from pydantic import BaseModel, field_validator
 
 from app.database import get_db
 from app.auth import get_current_player, security, decode_supabase_token, invalidate_player_cache
+from app.rate_limit import rate_limit
 
 log = logging.getLogger("terra")
 router = APIRouter()
@@ -115,7 +117,6 @@ def nearest_city(
 
     # Ensure a season exists for this city (fixes retry after partial failure
     # and concurrent creation — ON CONFLICT DO NOTHING preserves existing started_at)
-    from datetime import datetime, timezone as dt_tz
     db.table("seasons").upsert({
         "city_id": city_id,
         "season_num": 1,
@@ -171,6 +172,7 @@ async def bootstrap(
     body: BootstrapRequest,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db=Depends(get_db),
+    _=Depends(rate_limit("auth", 5, 60)),
 ):
     """
     Called on first launch before account creation.
@@ -200,6 +202,7 @@ async def register(
     body: RegisterRequest,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db=Depends(get_db),
+    _=Depends(rate_limit("auth", 5, 60)),
 ):
     """
     Called after Supabase sign-up. Creates a named player record in one shot.
@@ -235,6 +238,7 @@ def create_account(
     body: CreateAccountRequest,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
+    _=Depends(rate_limit("auth", 5, 60)),
 ):
     """Elevate anonymous player to named account after FTUE completion."""
     if player.get("username"):
@@ -460,6 +464,104 @@ def delete_account(
     invalidate_player_cache(auth_id)
     log.info("Account deleted: player_id=%s", player_id)
     return {"status": "deleted"}
+
+
+@router.get("/me/export")
+def export_personal_data(
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+    _=Depends(rate_limit("export", 1, 60)),
+):
+    """GDPR / SAR data export — returns ALL personal data for the authenticated player.
+
+    Rate limited to 1 request per 60 seconds (heavy query across multiple tables).
+    """
+    player_id = player["id"]
+    twelve_months_ago = (datetime.now(dt_tz.utc) - timedelta(days=365)).isoformat()
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        captures_f = ex.submit(
+            lambda: db.table("capture_events")
+            .select("*")
+            .eq("player_id", player_id)
+            .gte("captured_at", twelve_months_ago)
+            .order("captured_at", desc=True)
+            .execute()
+        )
+        visits_f = ex.submit(
+            lambda: db.table("visit_bonuses")
+            .select("*")
+            .eq("player_id", player_id)
+            .gte("visited_at", twelve_months_ago)
+            .order("visited_at", desc=True)
+            .execute()
+        )
+        friends_f = ex.submit(
+            lambda: db.table("friends")
+            .select("*")
+            .or_(f"requester_id.eq.{player_id},addressee_id.eq.{player_id}")
+            .execute()
+        )
+        team_f = ex.submit(
+            lambda: db.table("teams")
+            .select("*")
+            .eq("id", player.get("team_id", "00000000-0000-0000-0000-000000000000"))
+            .maybe_single()
+            .execute()
+            if player.get("team_id")
+            else None
+        )
+        trophies_f = ex.submit(
+            lambda: db.table("trophies")
+            .select("*")
+            .eq("player_id", player_id)
+            .execute()
+        )
+        stickers_f = ex.submit(
+            lambda: db.table("player_stickers")
+            .select("*")
+            .eq("player_id", player_id)
+            .execute()
+        )
+        notifications_f = ex.submit(
+            lambda: db.table("notifications")
+            .select("*")
+            .eq("player_id", player_id)
+            .order("created_at", desc=True)
+            .limit(100)
+            .execute()
+        )
+        bases_f = ex.submit(
+            lambda: db.table("base_ownership")
+            .select("*, bases(id, name, lat, lon)")
+            .eq("player_id", player_id)
+            .execute()
+        )
+
+        captures_result = captures_f.result()
+        visits_result = visits_f.result()
+        friends_result = friends_f.result()
+        team_result = team_f.result()
+        trophies_result = trophies_f.result()
+        stickers_result = stickers_f.result()
+        notifications_result = notifications_f.result()
+        bases_result = bases_f.result()
+
+    # Strip auth_id and push_token from the player record — internal identifiers
+    player_export = {k: v for k, v in player.items() if k not in ("auth_id", "push_token")}
+
+    return {
+        "exported_at": datetime.now(dt_tz.utc).isoformat(),
+        "player": player_export,
+        "capture_events_last_12m": captures_result.data if captures_result else [],
+        "visit_bonuses_last_12m": visits_result.data if visits_result else [],
+        "friends": friends_result.data if friends_result else [],
+        "team": team_result.data if team_result else None,
+        "trophies": trophies_result.data if trophies_result else [],
+        "stickers_earned": stickers_result.data if stickers_result else [],
+        "notifications_last_100": notifications_result.data if notifications_result else [],
+        "bases_held": bases_result.data if bases_result else [],
+    }
 
 
 @router.get("/search")
