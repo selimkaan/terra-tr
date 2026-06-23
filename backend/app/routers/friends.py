@@ -63,6 +63,20 @@ def accept_friend(
     return {"status": "accepted"}
 
 
+@router.post("/{request_id}/decline")
+def decline_friend(
+    request_id: str,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
+    req = db.table("friends").select("id").eq("id", request_id).eq("addressee_id", player["id"]).eq("status", "pending").maybe_single().execute()
+    if not req.data:
+        raise HTTPException(status_code=404, detail="Friend request not found")
+
+    db.table("friends").delete().eq("id", request_id).execute()
+    return {"status": "declined"}
+
+
 @router.get("")
 def list_friends(player: dict = Depends(get_current_player), db=Depends(get_db)):
     pid = player["id"]

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from app.database import get_db
 from app.auth import get_current_player
+from app.rate_limit import rate_limit
 from app.validation import is_valid_uuid
 
 router = APIRouter()
@@ -185,6 +186,7 @@ def create_battle(
     body: CreateBattleBody,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
+    _=Depends(rate_limit("battle", 5, 60)),
 ):
     """
     Create a battle and invite other players/teams.
@@ -340,6 +342,7 @@ def respond_battle(
     body: RespondBody,
     player: dict = Depends(get_current_player),
     db=Depends(get_db),
+    _=Depends(rate_limit("battle_respond", 20, 60)),
 ):
     """
     Accept or decline a pending battle.

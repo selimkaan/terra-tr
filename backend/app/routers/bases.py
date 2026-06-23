@@ -102,12 +102,17 @@ def _check_and_trigger_generation(lat: float, lon: float, db) -> bool:
         if not os.path.exists(script):
             script = os.path.join(os.getcwd(), "..", "tools", "generate_region.py")
         if os.path.exists(script):
+            log_dir = os.path.join(project_root, "logs")
+            os.makedirs(log_dir, exist_ok=True)
+            log_file = os.path.join(log_dir, f"generate_region_{gh}.log")
+            fh = open(log_file, "a")
             subprocess.Popen(
                 [sys.executable, script, "--lat", str(lat), "--lon", str(lon), "--neighbors"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=fh,
+                stderr=fh,
             )
-            log.info("Triggered region generation for geohash %s (script: %s)", gh, script)
+            fh.close()  # fd is duplicated by Popen; close parent's copy
+            log.info("Triggered region generation for geohash %s (log: %s)", gh, log_file)
             return True
         else:
             log.warning("generate_region.py not found — tried %s", script)

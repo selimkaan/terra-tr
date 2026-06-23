@@ -1,6 +1,6 @@
 from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from app.database import get_db
 from app.auth import get_current_player
 from app.cache import BoundedTTLCache
@@ -121,8 +121,10 @@ def team_leaderboard(
             pph_map = pph_future.result(timeout=_FUTURE_TIMEOUT)
         else:
             effective_radius = CITY_RADIUS_M if scope == "city" else radius_m
-            effective_lat = lat or 0.0
-            effective_lon = lon or 0.0
+            if lat is None or lon is None:
+                raise HTTPException(status_code=400, detail="lat and lon are required for district/city scope")
+            effective_lat = lat
+            effective_lon = lon
             teams_future = _EXECUTOR.submit(
                 lambda: db.rpc("team_leaderboard_near_point", {
                     "p_lat": effective_lat, "p_lon": effective_lon,
@@ -187,8 +189,10 @@ def player_leaderboard(
             pph_map = pph_future.result(timeout=_FUTURE_TIMEOUT)
         else:
             effective_radius = CITY_RADIUS_M if scope == "city" else radius_m
-            effective_lat = lat or 0.0
-            effective_lon = lon or 0.0
+            if lat is None or lon is None:
+                raise HTTPException(status_code=400, detail="lat and lon are required for district/city scope")
+            effective_lat = lat
+            effective_lon = lon
             players_future = _EXECUTOR.submit(
                 lambda: db.rpc("player_leaderboard_near_point", {
                     "p_lat": effective_lat, "p_lon": effective_lon,

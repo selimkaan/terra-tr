@@ -32,6 +32,9 @@ android/
 production/session-state/
 production/session-logs/
 
+# Runtime logs
+logs/
+
 # IDE
 .idea/
 .vscode/

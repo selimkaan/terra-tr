@@ -66,8 +66,19 @@ export default function LoginScreen() {
         if (authError) throw new Error(authError.message);
         if (!data.session) throw new Error("Account created. Please sign in.");
         clearAuthCache();
-        const player = useGameStore.getState().player;
-        const cityId = player?.city_id ?? "palo-alto-ca";
+        // Try to detect the real city; fall back to store or default.
+        // MapScreen will auto-correct via nearestCity on first GPS fix.
+        let cityId = useGameStore.getState().player?.city_id;
+        if (!cityId) {
+          try {
+            const loc = await import("expo-location");
+            const pos = await loc.getCurrentPositionAsync({ accuracy: loc.Accuracy.Balanced });
+            const result = await playersApi.nearestCity(pos.coords.latitude, pos.coords.longitude);
+            cityId = result.city_id;
+          } catch {
+            cityId = "palo-alto-ca";
+          }
+        }
         await playersApi.register(name, cityId);
       }
       const player = await playersApi.getMe();

@@ -175,13 +175,15 @@ export const friendsApi = {
     request<{ request_id: string }>("POST", "/v1/friends/request", { addressee_username: username }),
   accept: (requestId: string) =>
     request<{ status: string }>("POST", `/v1/friends/${requestId}/accept`),
+  decline: (requestId: string) =>
+    request<{ status: string }>("POST", `/v1/friends/${requestId}/decline`),
   list: () => request<{ friends: Friend[]; incoming: Friend[]; outgoing: Friend[] }>("GET", "/v1/friends"),
 };
 
 // ── Base history / special bases ─────────────────────────────────────────────
 export const basesApi = {
   list: (cityId: string | null, lat: number, lon: number, radiusM = 5000) =>
-    request<{ bases: Base[] }>("GET", "/v1/bases", undefined, {
+    request<{ bases: Base[]; generating?: boolean }>("GET", "/v1/bases", undefined, {
       lat, lon, radius_m: radiusM, ...(cityId ? { city_id: cityId } : {}),
     }),
   rising: (cityId: string | null, lat: number, lon: number) =>

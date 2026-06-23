@@ -114,6 +114,8 @@ export default function BasePanelSheet({
   const today = todayStr();
   // Require GPS accuracy ≤ 50m for capture actions — too coarse and the
   // reported position could be outside the 100m capture radius entirely.
+  // Allow captures when accuracy is unknown (null) — backend validates proximity
+  // server-side via PostGIS. Only block when we KNOW accuracy is too coarse.
   const gpsGoodEnough = gpsAccuracy === null || gpsAccuracy <= 50;
   const physicallyClose = distM !== null && distM <= 100;
   const inRange = physicallyClose && gpsGoodEnough;

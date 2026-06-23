@@ -233,7 +233,7 @@ def sign_in(bot: dict) -> str | None:
 def fetch_bases(run: BotRun, token: str) -> list[dict]:
     data = api(
         run, "GET", "/v1/bases", token,
-        params={"city_id": CITY_ID, "lat": CITY_CENTER_LAT, "lon": CITY_CENTER_LON, "radius_m": 6000},
+        params={"city_id": CITY_ID, "lat": CITY_CENTER_LAT, "lon": CITY_CENTER_LON, "radius_m": 5000},
         action_name="LIST_BASES",
     )
     return data.get("bases", []) if data else []

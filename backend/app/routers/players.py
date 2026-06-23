@@ -101,32 +101,28 @@ def nearest_city(
         raise HTTPException(status_code=404, detail="No cities available and geocoding failed")
 
     city_id = _slugify(geo["city"], geo["country"])
-    tz = _get_timezone(lat, lon)
+    timezone_str = _get_timezone(lat, lon)
 
-    # Check if this city already exists (might have been created by another concurrent request)
-    existing = db.table("cities").select("id, name").eq("id", city_id).maybe_single().execute()
-    if existing.data:
-        return {"city_id": existing.data["id"], "name": existing.data["name"]}
-
-    # Create the city
-    db.table("cities").insert({
+    # Upsert the city — safe against concurrent requests (PK conflict → no-op)
+    db.table("cities").upsert({
         "id": city_id,
         "name": geo["city"],
         "country": geo["country"],
-        "timezone": tz,
+        "timezone": timezone_str,
         "lat": round(lat, 4),
         "lon": round(lon, 4),
     }).execute()
 
-    # Create the first season for this city
-    from datetime import datetime, timezone as tz
-    db.table("seasons").insert({
+    # Ensure a season exists for this city (fixes retry after partial failure
+    # and concurrent creation — ON CONFLICT DO NOTHING preserves existing started_at)
+    from datetime import datetime, timezone as dt_tz
+    db.table("seasons").upsert({
         "city_id": city_id,
         "season_num": 1,
-        "started_at": datetime.now(tz.utc).isoformat(),
-    }).execute()
+        "started_at": datetime.now(dt_tz.utc).isoformat(),
+    }, on_conflict="city_id,season_num", ignore_duplicates=True).execute()
 
-    log.info("AUTO-CREATED city: %s (%s) at %.4f, %.4f tz=%s", city_id, geo["city"], lat, lon, tz)
+    log.info("AUTO-CREATED city: %s (%s) at %.4f, %.4f tz=%s", city_id, geo["city"], lat, lon, timezone_str)
     return {"city_id": city_id, "name": geo["city"], "is_new": True}
 
 

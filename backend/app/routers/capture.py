@@ -61,19 +61,6 @@ def _check_capture_window(city_id: str, db) -> None:
         )
 
 
-def _get_season_id(player: dict, db):
-    season = (
-        db.table("seasons")
-        .select("id")
-        .eq("city_id", player["city_id"])
-        .is_("ended_at", "null")
-        .order("season_num", desc=True)
-        .limit(1)
-        .maybe_single()
-        .execute()
-    )
-    return season.data["id"] if season.data else None
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # POST /capture/start

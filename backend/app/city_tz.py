@@ -18,7 +18,7 @@ def get_city_tz(city_id: str, db) -> ZoneInfo:
             .maybe_single()
             .execute()
         )
-        tz_name = city.data["timezone"] if city.data else "UTC"
+        tz_name = (city.data.get("timezone") if city.data else None) or "UTC"
         try:
             _cache[city_id] = ZoneInfo(tz_name)
         except ZoneInfoNotFoundError:

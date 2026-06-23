@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import re
 import secrets
 import string
 
@@ -36,6 +37,13 @@ class CreateTeamRequest(BaseModel):
         v = v.strip()
         if not v or len(v) > 30:
             raise ValueError("team name must be 1–30 characters")
+        return v
+
+    @field_validator("color")
+    @classmethod
+    def validate_color(cls, v):
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
+            raise ValueError("color must be a 6-digit hex code like #FF5733")
         return v
 
 

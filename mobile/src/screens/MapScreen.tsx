@@ -167,7 +167,10 @@ export default function MapScreen() {
         }, 500);
       })
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => {
+      if (realtimeDebounce.current) clearTimeout(realtimeDebounce.current);
+      supabase.removeChannel(channel);
+    };
   }, [cityId]);
 
   // Token refill countdown — tokens reset at local midnight
@@ -247,21 +250,28 @@ export default function MapScreen() {
     prevOwnedBaseIds.current = currentOwned;
   }, [bases, player?.id, player?.team_id]);
 
-  // Auto-detect city change on first GPS fix and when bases are empty (travel).
-  // Retries if geocoding fails (cityCheckDone stays false).
-  const cityCheckDone = useRef(false);
+  // Auto-detect city change on first GPS fix and periodically (every 10min).
+  // Retries on failure; only marks done after confirming city is correct.
+  const lastCityCheck = useRef(0);
+  const CITY_CHECK_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
   useEffect(() => {
-    if (!player?.id || !userLat || !userLon || cityCheckDone.current) return;
+    if (!player?.id || !userLat || !userLon) return;
+    const now = Date.now();
+    if (now - lastCityCheck.current < CITY_CHECK_INTERVAL_MS) return;
     playersApi.nearestCity(userLat, userLon)
       .then((r) => {
-        cityCheckDone.current = true; // only mark done on success
         if (r.city_id && r.city_id !== player.city_id) {
           playersApi.updateCity(r.city_id)
-            .then(() => playersApi.getMe().then(setPlayer).catch(() => {}))
-            .catch(() => {});
+            .then(() => {
+              lastCityCheck.current = Date.now(); // mark done only after success
+              playersApi.getMe().then(setPlayer).catch(() => {});
+            })
+            .catch(() => {}); // updateCity failed — will retry next GPS update
+        } else {
+          lastCityCheck.current = Date.now(); // city unchanged — mark done
         }
       })
-      .catch(() => {}); // leave cityCheckDone false so it retries next GPS update
+      .catch(() => {}); // geocoding failed — will retry next GPS update
   }, [player?.id, userLat, userLon]);
 
   // Fetch bases on mount and when GPS first resolves, then refresh every 5min.

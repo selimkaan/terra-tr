@@ -208,12 +208,16 @@ function BattlesTab({
   playerId,
   onRespond,
   actionLoading,
+  refreshing,
+  onRefresh,
 }: {
   battles: Battle[];
   loading: boolean;
   playerId: string;
   onRespond: (id: string, accept: boolean) => void;
   actionLoading: string | null;
+  refreshing: boolean;
+  onRefresh: () => void;
 }) {
   if (loading) return <ActivityIndicator color={C.BRAND_GREEN} style={{ marginTop: 32 }} />;
 
@@ -242,13 +246,7 @@ function BattlesTab({
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            _cache.clear(); // invalidate leaderboard cache
-            setRefreshKey((k) => k + 1); // trigger re-fetch
-            if (tab === "battles") loadBattles();
-            setTimeout(() => setRefreshing(false), 1000);
-          }}
+          onRefresh={onRefresh}
           tintColor="#00E676"
         />
       }
@@ -566,6 +564,14 @@ export default function LeaderboardScreen() {
           playerId={player?.id ?? ""}
           onRespond={handleBattleRespond}
           actionLoading={battleActionLoading}
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            _cache.clear();
+            setRefreshKey((k) => k + 1);
+            loadBattles();
+            setTimeout(() => setRefreshing(false), 1000);
+          }}
         />
 
       ) : (

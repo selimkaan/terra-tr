@@ -20,6 +20,12 @@ STICKER_CATALOG = [
     {"id": "s05", "name": "Half Century",      "tier": "gold",    "category": "capture",   "required": 50,  "stat": "captures"},
     {"id": "s06", "name": "Centurion",         "tier": "gold",    "category": "capture",   "required": 100, "stat": "captures"},
     {"id": "s07", "name": "Five Hundred Club", "tier": "emerald", "category": "capture",   "required": 500, "stat": "captures"},
+    # Walking
+    {"id": "s08", "name": "First Steps",      "tier": "bronze",  "category": "walking",   "required": 1,   "stat": "distance_km"},
+    {"id": "s09", "name": "Park Loop",         "tier": "bronze",  "category": "walking",   "required": 5,   "stat": "distance_km"},
+    {"id": "s10", "name": "City Walker",       "tier": "silver",  "category": "walking",   "required": 10,  "stat": "distance_km"},
+    {"id": "s11", "name": "Marathon",           "tier": "gold",    "category": "walking",   "required": 42,  "stat": "distance_km"},
+    {"id": "s12", "name": "Ultra Runner",       "tier": "emerald", "category": "walking",   "required": 100, "stat": "distance_km"},
     # Defense
     {"id": "s13", "name": "Fortifier",         "tier": "bronze",  "category": "defense",   "required": 1,   "stat": "fortifications"},
     {"id": "s14", "name": "Iron Curtain",      "tier": "silver",  "category": "defense",   "required": 10,  "stat": "fortifications"},

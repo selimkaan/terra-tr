@@ -379,7 +379,7 @@ def get_current_season_id(db, city_id: Optional[str] = None) -> Optional[str]:
     return None
 
 
-def insert_bases(db, geohash: str, bases: list, season_id: str, query_ms: int) -> int:
+def insert_bases(db, geohash: str, bases: list, season_id: str, query_ms: int, city_id: str = None) -> int:
     """Insert generated bases into the database. Returns count inserted."""
     if not bases:
         # Record empty region
@@ -401,8 +401,7 @@ def insert_bases(db, geohash: str, bases: list, season_id: str, query_ms: int) -
         if existing.data:
             continue
 
-        # Insert base — use nearest city_id if available
-        city_id = getattr(generate_region, 'city_id', None)
+        # Insert base
         db.table("bases").insert({
             "id": base_id,
             "city_id": city_id,
@@ -436,7 +435,7 @@ def insert_bases(db, geohash: str, bases: list, season_id: str, query_ms: int) -
 
 # ── Main ────────────────────────────────────────────────────────────────────
 
-def generate_region(geohash: str, db=None, season_id: str = None) -> dict:
+def generate_region(geohash: str, db=None, season_id: str = None, city_id: str = None) -> dict:
     """Generate bases for a single geohash-4 cell. Returns stats dict."""
     print(f"\nGenerating region: {geohash}")
     south, west, north, east = geohash_bounds(geohash)
@@ -470,7 +469,7 @@ def generate_region(geohash: str, db=None, season_id: str = None) -> dict:
     query_ms = int((time.time() - t0) * 1000)
 
     if not elements:
-        insert_bases(db, geohash, [], season_id, query_ms)
+        insert_bases(db, geohash, [], season_id, query_ms, city_id)
         print(f"  No OSM features found — region marked empty")
         return {"geohash": geohash, "status": "empty", "base_count": 0}
 
@@ -487,7 +486,7 @@ def generate_region(geohash: str, db=None, season_id: str = None) -> dict:
     print(f"  {len(accepted)} bases after 200m spacing (max {MAX_BASES_PER_CELL})")
 
     # Insert
-    count = insert_bases(db, geohash, accepted, season_id, query_ms)
+    count = insert_bases(db, geohash, accepted, season_id, query_ms, city_id)
     print(f"  Inserted {count} new bases")
 
     return {"geohash": geohash, "status": "active", "base_count": count}
@@ -562,12 +561,9 @@ def main():
         print("ERROR: No active season. Create one first.", file=sys.stderr)
         sys.exit(1)
 
-    # Store city_id for base insertion
-    generate_region.city_id = nearest_city_id
-
     total = 0
     for cell in cells:
-        result = generate_region(cell, db, season_id)
+        result = generate_region(cell, db, season_id, nearest_city_id)
         total += result.get("base_count", 0)
         # Rate limit Overpass API (1 req/sec for free tier)
         if len(cells) > 1:
