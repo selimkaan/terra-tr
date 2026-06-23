@@ -1,7 +1,7 @@
 /**
  * SettingsScreen — account management, preferences, and app info.
  */
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -19,14 +19,24 @@ import Constants from "expo-constants";
 import { supabase } from "../src/services/supabase";
 import { playersApi, clearAuthCache } from "../src/services/api";
 import { clearProfileCaches } from "../src/screens/ProfileScreen";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useGameStore } from "../src/store/useGameStore";
 import * as C from "../src/theme/colors";
+
+const PREF_MORNING = "terra_pref_morning_summary";
+const PREF_ALERTS = "terra_pref_capture_alerts";
 
 export default function SettingsScreen() {
   const player = useGameStore((s) => s.player);
   const setPlayer = useGameStore((s) => s.setPlayer);
   const [morningSummaryEnabled, setMorningSummaryEnabled] = useState(true);
   const [captureAlertsEnabled, setCaptureAlertsEnabled] = useState(true);
+
+  // Hydrate notification prefs from AsyncStorage on mount
+  useEffect(() => {
+    AsyncStorage.getItem(PREF_MORNING).then((v) => { if (v !== null) setMorningSummaryEnabled(v === "1"); });
+    AsyncStorage.getItem(PREF_ALERTS).then((v) => { if (v !== null) setCaptureAlertsEnabled(v === "1"); });
+  }, []);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [editingUsername, setEditingUsername] = useState(false);
   const [newUsername, setNewUsername] = useState("");
@@ -161,7 +171,7 @@ export default function SettingsScreen() {
           <Text style={styles.rowLabel}>Morning Summary</Text>
           <Switch
             value={morningSummaryEnabled}
-            onValueChange={setMorningSummaryEnabled}
+            onValueChange={(v) => { setMorningSummaryEnabled(v); AsyncStorage.setItem(PREF_MORNING, v ? "1" : "0"); }}
             trackColor={{ false: C.BORDER, true: C.BRAND_GREEN }}
             thumbColor="#FFF"
           />
@@ -171,7 +181,7 @@ export default function SettingsScreen() {
           <Text style={styles.rowLabel}>Capture Alerts</Text>
           <Switch
             value={captureAlertsEnabled}
-            onValueChange={setCaptureAlertsEnabled}
+            onValueChange={(v) => { setCaptureAlertsEnabled(v); AsyncStorage.setItem(PREF_ALERTS, v ? "1" : "0"); }}
             trackColor={{ false: C.BORDER, true: C.BRAND_GREEN }}
             thumbColor="#FFF"
           />
