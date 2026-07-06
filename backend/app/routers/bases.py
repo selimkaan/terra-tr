@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import date
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, field_validator
@@ -252,20 +253,34 @@ def flag_base(
     except Exception:
         raise HTTPException(status_code=409, detail="You already flagged this base")
 
-    # Count flags and update base_ownership
-    count_result = db.table("base_flags").select(
-        "id", count="exact"
-    ).eq("base_id", base_id).eq("reviewed", False).execute()
-    flag_count = count_result.count or 0
+    # Count flags and update base_ownership. Only count flags from ESTABLISHED
+    # accounts (username set) so a griefer can't spin up anonymous accounts to
+    # auto-reject a base. Anonymous flags are still recorded for admin review
+    # but don't count toward the auto-hide/reject thresholds.
+    flagger_ids = [
+        r["player_id"] for r in (
+            db.table("base_flags").select("player_id")
+            .eq("base_id", base_id).eq("reviewed", False).execute().data or []
+        )
+    ]
+    established = 0
+    if flagger_ids:
+        established = (
+            db.table("players").select("id", count="exact")
+            .in_("id", flagger_ids).not_.is_("username", "null").execute().count or 0
+        )
+    flag_count = established
 
     db.table("base_ownership").update(
         {"flag_count": flag_count}
     ).eq("base_id", base_id).execute()
 
-    # Auto-reject at 5+ flags
-    if flag_count >= 5:
+    # Auto-reject only at 8+ distinct established-account flags (was 5, and used
+    # to count anonymous accounts). Real bad bases still get many genuine reports;
+    # a lone griefer can't reach the threshold.
+    if flag_count >= 8:
         db.table("bases").update({"status": "rejected"}).eq("id", base_id).execute()
-        log.info("Base %s auto-rejected with %d flags", base_id, flag_count)
+        log.info("Base %s auto-rejected with %d established flags", base_id, flag_count)
 
     return {"status": "flagged", "flag_count": flag_count}
 
@@ -279,12 +294,31 @@ def get_base(base_id: str, db=Depends(get_db)):
 
 
 @router.get("/{base_id}/history")
-def get_base_history(base_id: str, db=Depends(get_db)):
-    """Return the last 50 history events for a base, newest first."""
+def get_base_history(
+    base_id: str,
+    player: dict = Depends(get_current_player),  # require auth (was open)
+    db=Depends(get_db),
+):
+    """Return the last 50 history events for a base, newest first.
+
+    Enemy usernames are masked (privacy model: enemies anonymous) — the client
+    shows the team context instead. The requesting player still sees their own
+    name and their teammates' via the team_id the client already has.
+    """
     result = db.table("base_history").select(
-        "*, players(username)"
+        "*, players(username), teams(name, color)"
     ).eq("base_id", base_id).order("created_at", desc=True).limit(50).execute()
-    return {"history": result.data or []}
+    rows = result.data or []
+    my_id = player["id"]
+    my_team = player.get("team_id")
+    for r in rows:
+        # Reveal only self and teammates; everyone else is anonymized.
+        is_self_or_teammate = r.get("player_id") == my_id or (
+            my_team is not None and r.get("team_id") == my_team
+        )
+        if not is_self_or_teammate:
+            r["players"] = None
+    return {"history": rows}
 
 
 class SetBaseNameRequest(BaseModel):
@@ -296,8 +330,10 @@ class SetBaseNameRequest(BaseModel):
         v = v.strip()
         if not v:
             raise ValueError("custom_name cannot be empty")
-        if len(v) > 30:
-            raise ValueError("custom_name must be 30 characters or fewer")
+        # Same allowlist as usernames — this name is shown to all nearby players,
+        # so no markup, control chars, or unicode/emoji flooding.
+        if not re.fullmatch(r"[A-Za-z0-9 _\-]{1,30}", v):
+            raise ValueError("custom_name may only contain letters, numbers, spaces, underscore, dash (max 30)")
         return v
 
 

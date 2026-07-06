@@ -184,42 +184,48 @@ def approve_join(
     if t["member_count"] >= settings.team_max_members:
         raise HTTPException(status_code=400, detail="Team is full")
 
-    req = db.table("team_join_requests") \
-        .select("*") \
-        .eq("id", request_id) \
-        .eq("team_id", team_id) \
-        .eq("status", "pending") \
-        .maybe_single() \
-        .execute()
-    if not req.data:
-        raise HTTPException(status_code=404, detail="Join request not found")
-
     now = datetime.now(timezone.utc).isoformat()
 
-    # Atomically increment member_count and re-check cap in one SQL call.
-    # Using rpc prevents a race where two concurrent approvals both read
-    # member_count=4 and both write 5, exceeding the cap.
+    # Atomically CLAIM the request (pending → approved) BEFORE touching the count.
+    # This is the serialization point: a double-tap or two concurrent approvals
+    # find the request no longer pending on their second pass and no-op, so
+    # member_count is incremented exactly once. (Previously the pending check was
+    # an unlocked SELECT separate from the increment, so a double-tap drifted the
+    # count +1 permanently and could block future joins.)
+    claim = (
+        db.table("team_join_requests")
+        .update({"status": "approved", "resolved_at": now})
+        .eq("id", request_id).eq("team_id", team_id).eq("status", "pending")
+        .execute()
+    )
+    if not claim.data:
+        # Already resolved (double-tap / concurrent approval) or not found.
+        raise HTTPException(status_code=409, detail="Join request already handled")
+    req_player_id = claim.data[0]["player_id"]
+
+    # Increment member_count with cap re-check in one SQL call.
     inc_result = db.rpc("increment_team_member_count", {
         "p_team_id":   team_id,
         "p_max_count": settings.team_max_members,
     }).execute()
     if not inc_result.data:
+        # Team filled between the captain's view and now — roll the claim back.
+        db.table("team_join_requests").update({"status": "pending", "resolved_at": None}).eq("id", request_id).execute()
         raise HTTPException(status_code=400, detail="Team is full")
 
     # Verify the requester is still teamless (prevents TOCTOU race where they
     # joined another team between requesting and captain approving)
-    requester = db.table("players").select("team_id").eq("id", req.data["player_id"]).maybe_single().execute()
+    requester = db.table("players").select("team_id").eq("id", req_player_id).maybe_single().execute()
     if requester.data and requester.data.get("team_id"):
         db.table("team_join_requests").update({"status": "rejected", "resolved_at": now}).eq("id", request_id).execute()
         # Undo the member count increment
         db.rpc("decrement_team_member_count", {"p_team_id": team_id}).execute()
         raise HTTPException(status_code=400, detail="Player already joined another team")
 
-    db.table("players").update({"team_id": team_id}).eq("id", req.data["player_id"]).execute()
-    db.table("team_join_requests").update({"status": "approved", "resolved_at": now}).eq("id", request_id).execute()
+    db.table("players").update({"team_id": team_id}).eq("id", req_player_id).execute()
 
     # System chat message
-    new_player = db.table("players").select("username").eq("id", req.data["player_id"]).maybe_single().execute()
+    new_player = db.table("players").select("username").eq("id", req_player_id).maybe_single().execute()
     username = new_player.data.get("username", "A player") if new_player.data else "A player"
     db.table("team_chat_messages").insert({
         "team_id": team_id,

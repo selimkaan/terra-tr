@@ -380,13 +380,24 @@ def fortify_base(
     db=Depends(get_db),
     _=Depends(rate_limit("capture", 10, 60)),
 ):
+    now = datetime.now(timezone.utc)
     today = datetime.now(get_city_tz(player["city_id"], db)).date().isoformat()
 
-    # Speed gate — same anti-spoofing check as capture
-    check_speed_gate(player, body.lat, body.lon)
+    # Speed gate — same anti-spoofing check as capture, and log the flag so
+    # fortify-only spoofers show up in admin telemetry (capture does the same).
+    try:
+        check_speed_gate(player, body.lat, body.lon, now)
+    except HTTPException:
+        background_tasks.add_task(
+            lambda: db.table("spoofing_flags").insert({
+                "player_id": player["id"],
+                "reason":    "speed_gate: fortify attempt",
+                "severity":  "medium",
+            }).execute()
+        )
+        raise
 
     # Idempotency — reject duplicate fortify within 10s (network retransmit)
-    now = datetime.now(timezone.utc)
     recent_fortify = (
         db.table("base_history")
         .select("id")

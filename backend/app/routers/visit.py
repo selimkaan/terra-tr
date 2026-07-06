@@ -170,10 +170,20 @@ def claim_visit(
     }).execute()
 
     if player.get("team_id"):
-        db.rpc("increment_team_pts", {
-            "p_team_id": player["team_id"],
-            "p_pts":     pts,
-        }).execute()
+        # Scale team credit by team size, consistent with capture/fortify/passive
+        # (team_scale_factor: 1→1.0, 2→0.7, 3→0.57, 4→0.5, 5+→0.44). Without this,
+        # visits were the one point channel that bypassed team diminishing returns.
+        team = db.table("teams").select("member_count").eq(
+            "id", player["team_id"]
+        ).maybe_single().execute()
+        members = (team.data or {}).get("member_count", 1) or 1
+        scale = {1: 1.0, 2: 0.7, 3: 0.57, 4: 0.5}.get(members, 0.44)
+        team_pts = round(pts * scale)
+        if team_pts > 0:
+            db.rpc("increment_team_pts", {
+                "p_team_id": player["team_id"],
+                "p_pts":     team_pts,
+            }).execute()
 
     # Daily active bonus — +25 for first action of the day
     daily_bonus = 0

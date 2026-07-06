@@ -11,7 +11,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import Constants from "expo-constants";
 import { useGameStore } from "../store/useGameStore";
-import { basesApi, captureApi, playersApi, Base, leaderboardApi, notificationsApi } from "../services/api";
+import { basesApi, captureApi, playersApi, Base, leaderboardApi, notificationsApi, visitApi } from "../services/api";
 import { distanceM } from "../utils/geo";
 import { bearing, arrowChar } from "../utils/bearing";
 import { useLocation } from "../hooks/useLocation";
@@ -93,6 +93,29 @@ export default function MapScreen() {
   const [activityVisible, setActivityVisible] = useState(false);
   const [lostBaseIds, setLostBaseIds] = useState<Set<string>>(new Set());
   const prevOwnedBaseIds = useRef<Set<string>>(new Set());
+  // baseId -> epoch ms when this player last lost it (for the 2h revenge window)
+  const lostBaseAtRef = useRef<Map<string, number>>(new Map());
+  const REVENGE_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+  // Live view of the selected base: the tapped snapshot goes stale when realtime
+  // flips ownership, leaving Capture/Fortify buttons wrongly enabled. Re-derive
+  // from the current bases list each render so the panel always reflects truth.
+  const liveSelectedBase = React.useMemo(
+    () => (selectedBase ? bases.find((b) => b.id === selectedBase.id) ?? selectedBase : null),
+    [selectedBase, bases],
+  );
+
+  // Revenge-eligible if this player/team lost THIS base within the last 2h and
+  // it's now held by someone else — mirrors the server's do_capture revenge check.
+  const canRevengeSelected = React.useMemo(() => {
+    if (!liveSelectedBase || !player) return false;
+    const isOwned =
+      liveSelectedBase.captured_by === player.id ||
+      (player.team_id != null && liveSelectedBase.team_id === player.team_id);
+    if (isOwned || !liveSelectedBase.captured_by) return false;
+    const lostAt = lostBaseAtRef.current.get(liveSelectedBase.id);
+    return lostAt != null && Date.now() - lostAt < REVENGE_WINDOW_MS;
+  }, [liveSelectedBase, player?.id, player?.team_id]);
   const [playerRank, setPlayerRank] = useState(0);
   const seasonDaysLeft = daysLeftInSeason();
   const [risingVisible, setRisingVisible] = useState(false);
@@ -246,6 +269,10 @@ export default function MapScreen() {
       }
       if (lost.size > 0) {
         setLostBaseIds(lost);
+        // Record loss time so the base panel can offer a Recapture button during
+        // the server's 2-hour revenge window (the game's core defender mechanic).
+        const now = Date.now();
+        for (const id of lost) lostBaseAtRef.current.set(id, now);
         playBaseLost();
         setTimeout(() => setLostBaseIds(new Set()), 10000);
       }
@@ -374,6 +401,22 @@ export default function MapScreen() {
       setActionLoading(false);
     }
   }, [userLat, userLon, actionLoading]);
+
+  // Claim the visit on the server FIRST, then report the real result — the old
+  // flow showed "+10 pts!" optimistically and lied whenever the server rejected
+  // (daily cap of 3, out of range, base flipped, speed gate).
+  const handleVisit = useCallback(async (base: Base) => {
+    if (!userLat || !userLon) return;
+    if (activeVisitIds.has(base.id)) { triggerVisit(base); return; }
+    try {
+      const res = await visitApi.claim(base.id, userLat, userLon);
+      triggerVisit(base); // start tracking for subsequent +3/hr ticks
+      Alert.alert("Visit registered!", `+${res.points_awarded} pts. You'll earn +3 pts/hr while you stay within 100m.`);
+      playersApi.getMe().then(setPlayer).catch(() => {});
+    } catch (e: any) {
+      Alert.alert("Can't visit yet", friendlyError(e.message));
+    }
+  }, [userLat, userLon, activeVisitIds, triggerVisit]);
 
   const handleFortify = useCallback(async (base: Base) => {
     if (!userLat || !userLon) return;
@@ -1174,19 +1217,14 @@ export default function MapScreen() {
         {seasonBanner}
         {hudTokens}
         {tutorialButton}
-        {selectedBase && (
+        {liveSelectedBase && (
           <BasePanelSheet
-            base={selectedBase}
+            base={liveSelectedBase}
             onClose={() => setSelectedBase(null)}
-            onCapture={() => handleStartCapture(selectedBase)}
-            onFortify={() => handleFortify(selectedBase)}
-            onVisit={() => {
-              if (!activeVisitIds.has(selectedBase.id)) {
-                Alert.alert("Visit Started", "+10 pts! You earn +3 pts/hr while you stay within 100m.");
-              }
-              triggerVisit(selectedBase);
-            }}
-            onNavigate={() => setNavTarget(selectedBase)}
+            onCapture={() => handleStartCapture(liveSelectedBase)}
+            onFortify={() => handleFortify(liveSelectedBase)}
+            onVisit={() => handleVisit(liveSelectedBase)}
+            onNavigate={() => setNavTarget(liveSelectedBase)}
             playerLat={userLat}
             playerLon={userLon}
             gpsAccuracy={gpsAccuracy}
@@ -1194,8 +1232,9 @@ export default function MapScreen() {
             playerId={player?.id ?? null}
             isPremium={player?.is_premium ?? false}
             captureTokens={player?.capture_tokens ?? 0}
-            isVisiting={activeVisitIds.has(selectedBase.id)}
-            corridorInfo={selectedBase ? allTeamsCorridorMap.get(selectedBase.id) : undefined}
+            canRevenge={canRevengeSelected}
+            isVisiting={activeVisitIds.has(liveSelectedBase.id)}
+            corridorInfo={allTeamsCorridorMap.get(liveSelectedBase.id)}
             corridorBaseDetails={corridorAnalytics?.baseDetails}
             corridorWhatIfMult={corridorAnalytics?.whatIfMult}
             corridorNearbyTargets={corridorAnalytics?.nearbyTargets}
@@ -1647,19 +1686,14 @@ export default function MapScreen() {
         </View>
       )}
 
-      {selectedBase && (
+      {liveSelectedBase && (
         <BasePanelSheet
-          base={selectedBase}
+          base={liveSelectedBase}
           onClose={() => setSelectedBase(null)}
-          onCapture={() => handleStartCapture(selectedBase)}
-          onFortify={() => handleFortify(selectedBase)}
-          onVisit={() => {
-            if (!activeVisitIds.has(selectedBase.id)) {
-              Alert.alert("Visit Started", "+10 pts! You earn +3 pts/hr while you stay within 100m.");
-            }
-            triggerVisit(selectedBase);
-          }}
-          onNavigate={() => setNavTarget(selectedBase)}
+          onCapture={() => handleStartCapture(liveSelectedBase)}
+          onFortify={() => handleFortify(liveSelectedBase)}
+          onVisit={() => handleVisit(liveSelectedBase)}
+          onNavigate={() => setNavTarget(liveSelectedBase)}
           playerLat={userLat}
           playerLon={userLon}
           gpsAccuracy={gpsAccuracy}
@@ -1667,8 +1701,9 @@ export default function MapScreen() {
           playerId={player?.id ?? null}
           isPremium={player?.is_premium ?? false}
           captureTokens={player?.capture_tokens ?? 0}
-          isVisiting={activeVisitIds.has(selectedBase.id)}
-          corridorInfo={allTeamsCorridorMap.get(selectedBase.id)}
+          canRevenge={canRevengeSelected}
+          isVisiting={activeVisitIds.has(liveSelectedBase.id)}
+          corridorInfo={allTeamsCorridorMap.get(liveSelectedBase.id)}
           corridorBaseDetails={corridorAnalytics?.baseDetails}
           corridorWhatIfMult={corridorAnalytics?.whatIfMult}
           corridorNearbyTargets={corridorAnalytics?.nearbyTargets}

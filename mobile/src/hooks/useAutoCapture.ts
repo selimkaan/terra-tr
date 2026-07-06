@@ -88,23 +88,27 @@ export function useAutoCapture(): {
   const visitState         = useRef<Map<string, VisitEntry>>(new Map());
   const [activeVisitIds, setActiveVisitIds] = useState<Set<string>>(new Set());
 
-  const startVisit = useCallback((base: Base) => {
+  // immediate=true seeds lastAward in the past so the interval tick fires the
+  // first +10 claim right away (used by premium auto-visit). immediate=false
+  // means the caller already made the first claim explicitly (manual visit),
+  // so the tick should wait a full interval before the next +3 — avoids a
+  // double-claim race and the resulting 429 retry spam.
+  const startVisit = useCallback((base: Base, immediate: boolean = true) => {
     if (visitState.current.has(base.id)) return;
     const now = Date.now();
     visitState.current.set(base.id, {
       enteredAt:  now,
-      // Set lastAward in the past so the first tick fires immediately,
-      // awarding the +10 flat first-visit bonus right away.
-      lastAward:  now - VISIT_INTERVAL_MS,
+      lastAward:  immediate ? now - VISIT_INTERVAL_MS : now,
       capturedBy: base.captured_by,
       teamId:     base.team_id,
     });
     setActiveVisitIds((prev) => new Set([...prev, base.id]));
   }, []);
 
-  // Manual trigger for free players — called from BasePanelSheet "Visit" button
+  // Manual trigger — called from the "Visit" button AFTER the UI has made the
+  // first claim and confirmed it, so the tick only handles subsequent +3 ticks.
   const triggerVisit = useCallback((base: Base) => {
-    startVisit(base);
+    startVisit(base, false);
   }, [startVisit]);
 
   // Run the proximity loop on a 10s interval instead of every GPS update (~2s).

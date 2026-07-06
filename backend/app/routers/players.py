@@ -324,7 +324,11 @@ def change_username(
 
 
 @router.get("/{player_id}/stats")
-def get_stats(player_id: str, db=Depends(get_db)):
+def get_stats(
+    player_id: str,
+    _requester: dict = Depends(get_current_player),  # require auth — was an open enumeration leak
+    db=Depends(get_db),
+):
     with ThreadPoolExecutor(max_workers=2) as ex:
         player_future = ex.submit(
             lambda: db.table("players").select(

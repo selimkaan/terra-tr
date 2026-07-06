@@ -38,6 +38,9 @@ interface Props {
   isPremium?: boolean;
   isVisiting?: boolean;
   captureTokens?: number;
+  /** True when this player/team lost this base within the last 2h — the server's
+   *  revenge window lets them recapture despite same-day protection/fortification. */
+  canRevenge?: boolean;
   corridorInfo?: CorridorInfo; // corridor bonus info for this base (undefined = no corridor)
   corridorBaseDetails?: CorridorBaseDetail[]; // premium: per-base breakdown
   corridorWhatIfMult?: number; // premium: multiplier if corridor grew by 1
@@ -64,6 +67,7 @@ export default function BasePanelSheet({
   isPremium = false,
   isVisiting = false,
   captureTokens,
+  canRevenge = false,
   corridorInfo,
   corridorBaseDetails,
   corridorWhatIfMult,
@@ -492,8 +496,9 @@ export default function BasePanelSheet({
                 )
               )}
             </>
-          ) : capturedToday || isFortified ? (
+          ) : (capturedToday || isFortified) && !canRevenge ? (
             // ── Blocked enemy base — visit first, then tomorrow tip ───────────
+            // (revenge-eligible players fall through to the capture branch below)
             <>
               {/* Primary action: VISIT */}
               {isVisiting ? (
@@ -518,8 +523,16 @@ export default function BasePanelSheet({
 
             </>
           ) : (
-            // ── Capturable (in range or out) ──────────────────────────────────
+            // ── Capturable (in range or out) — includes revenge recaptures ────
             <>
+              {canRevenge && (
+                <View style={[styles.dailyBonusBanner, styles.revengeBanner]}>
+                  <Text style={styles.revengeTitle}>⚡ Revenge window open!</Text>
+                  <Text style={styles.dailyBonusBody}>
+                    You lost this base in the last 2 hours — take it back now, before the window closes.
+                  </Text>
+                </View>
+              )}
               <View style={styles.dailyBonusBanner}>
                 <Text style={styles.dailyBonusTitle}>⚡ Daily First Capture Bonus: +{FIRST_CAPTURE_DAILY_BONUS} pts</Text>
                 <Text style={styles.dailyBonusBody}>
@@ -558,8 +571,8 @@ export default function BasePanelSheet({
                     <Text style={[styles.btnText, styles.btnTextMuted]}>No captures left — refills at midnight</Text>
                   </View>
                 ) : (
-                  <Pressable style={[styles.btn, styles.btnCapture]} onPress={onCapture} accessibilityLabel="Capture this base" accessibilityRole="button">
-                    <Text style={styles.btnText}>Capture</Text>
+                  <Pressable style={[styles.btn, styles.btnCapture]} onPress={onCapture} accessibilityLabel={canRevenge ? "Recapture this base" : "Capture this base"} accessibilityRole="button">
+                    <Text style={styles.btnText}>{canRevenge ? "Recapture — Revenge!" : "Capture"}</Text>
                   </Pressable>
                 )
               ) : (
@@ -750,6 +763,8 @@ const styles = StyleSheet.create({
   },
   dailyBonusTitle: { color: C.GOLD, fontSize: 14, fontWeight: "700", marginBottom: 6 },
   dailyBonusBody: { color: C.TEXT_SECONDARY, fontSize: 13, lineHeight: 19 },
+  revengeBanner: { backgroundColor: "#2A0A0A", borderColor: C.RED + "66" },
+  revengeTitle: { color: C.RED, fontSize: 14, fontWeight: "800", marginBottom: 6 },
   dailyBonusTotal: { color: C.GOLD, fontWeight: "800" },
   capturedTodayBox: {
     backgroundColor: C.BG_CARD,
