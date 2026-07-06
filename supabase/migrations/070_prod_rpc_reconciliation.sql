@@ -237,48 +237,48 @@ BEGIN
   -- ── Evaluate each sticker ─────────────────────────────────────────────────
 
   -- Capture milestones
-  IF v_capture_count >= 1   THEN v_new_stickers := v_new_stickers || 's01'; END IF;
-  IF v_capture_count >= 5   THEN v_new_stickers := v_new_stickers || 's02'; END IF;
-  IF v_capture_count >= 10  THEN v_new_stickers := v_new_stickers || 's03'; END IF;
-  IF v_capture_count >= 25  THEN v_new_stickers := v_new_stickers || 's04'; END IF;
-  IF v_capture_count >= 50  THEN v_new_stickers := v_new_stickers || 's05'; END IF;
-  IF v_capture_count >= 100 THEN v_new_stickers := v_new_stickers || 's06'; END IF;
-  IF v_capture_count >= 500 THEN v_new_stickers := v_new_stickers || 's07'; END IF;
+  IF v_capture_count >= 1   THEN v_new_stickers := v_new_stickers || 's01'::text; END IF;
+  IF v_capture_count >= 5   THEN v_new_stickers := v_new_stickers || 's02'::text; END IF;
+  IF v_capture_count >= 10  THEN v_new_stickers := v_new_stickers || 's03'::text; END IF;
+  IF v_capture_count >= 25  THEN v_new_stickers := v_new_stickers || 's04'::text; END IF;
+  IF v_capture_count >= 50  THEN v_new_stickers := v_new_stickers || 's05'::text; END IF;
+  IF v_capture_count >= 100 THEN v_new_stickers := v_new_stickers || 's06'::text; END IF;
+  IF v_capture_count >= 500 THEN v_new_stickers := v_new_stickers || 's07'::text; END IF;
 
   -- Walking milestones
-  IF v_distance_km >= 1   THEN v_new_stickers := v_new_stickers || 's08'; END IF;
-  IF v_distance_km >= 5   THEN v_new_stickers := v_new_stickers || 's09'; END IF;
-  IF v_distance_km >= 10  THEN v_new_stickers := v_new_stickers || 's10'; END IF;
-  IF v_distance_km >= 42  THEN v_new_stickers := v_new_stickers || 's11'; END IF;
-  IF v_distance_km >= 100 THEN v_new_stickers := v_new_stickers || 's12'; END IF;
+  IF v_distance_km >= 1   THEN v_new_stickers := v_new_stickers || 's08'::text; END IF;
+  IF v_distance_km >= 5   THEN v_new_stickers := v_new_stickers || 's09'::text; END IF;
+  IF v_distance_km >= 10  THEN v_new_stickers := v_new_stickers || 's10'::text; END IF;
+  IF v_distance_km >= 42  THEN v_new_stickers := v_new_stickers || 's11'::text; END IF;
+  IF v_distance_km >= 100 THEN v_new_stickers := v_new_stickers || 's12'::text; END IF;
 
   -- Streak & defense
-  IF v_fortify_count >= 1  THEN v_new_stickers := v_new_stickers || 's13'; END IF;
-  IF v_fortify_count >= 10 THEN v_new_stickers := v_new_stickers || 's14'; END IF;
-  IF v_max_streak >= 7     THEN v_new_stickers := v_new_stickers || 's15'; END IF;
-  IF v_max_streak >= 30    THEN v_new_stickers := v_new_stickers || 's16'; END IF;
+  IF v_fortify_count >= 1  THEN v_new_stickers := v_new_stickers || 's13'::text; END IF;
+  IF v_fortify_count >= 10 THEN v_new_stickers := v_new_stickers || 's14'::text; END IF;
+  IF v_max_streak >= 7     THEN v_new_stickers := v_new_stickers || 's15'::text; END IF;
+  IF v_max_streak >= 30    THEN v_new_stickers := v_new_stickers || 's16'::text; END IF;
 
   -- Team & social
-  IF v_player.team_id IS NOT NULL THEN v_new_stickers := v_new_stickers || 's17'; END IF;
-  IF v_friend_count >= 5          THEN v_new_stickers := v_new_stickers || 's20'; END IF;
-  IF v_team_size >= 5             THEN v_new_stickers := v_new_stickers || 's19'; END IF;
+  IF v_player.team_id IS NOT NULL THEN v_new_stickers := v_new_stickers || 's17'::text; END IF;
+  IF v_friend_count >= 5          THEN v_new_stickers := v_new_stickers || 's20'::text; END IF;
+  IF v_team_size >= 5             THEN v_new_stickers := v_new_stickers || 's19'::text; END IF;
 
   -- Territory
-  IF v_revenge_count >= 1  THEN v_new_stickers := v_new_stickers || 's24'; END IF;
-  IF v_koth_captures >= 1  THEN v_new_stickers := v_new_stickers || 's27'; END IF;
+  IF v_revenge_count >= 1  THEN v_new_stickers := v_new_stickers || 's24'::text; END IF;
+  IF v_koth_captures >= 1  THEN v_new_stickers := v_new_stickers || 's27'::text; END IF;
 
   -- Season & competition
-  IF v_trophy_count >= 1   THEN v_new_stickers := v_new_stickers || 's29'; END IF;
-  IF v_battle_wins >= 1    THEN v_new_stickers := v_new_stickers || 's31'; END IF;
+  IF v_trophy_count >= 1   THEN v_new_stickers := v_new_stickers || 's29'::text; END IF;
+  IF v_battle_wins >= 1    THEN v_new_stickers := v_new_stickers || 's31'::text; END IF;
   IF v_battle_wins >= 10 AND v_battle_losses = 0
-                           THEN v_new_stickers := v_new_stickers || 's32'; END IF;
+                           THEN v_new_stickers := v_new_stickers || 's32'::text; END IF;
 
   -- Visits (s33 AND s34)
-  IF v_visit_count >= 1    THEN v_new_stickers := v_new_stickers || 's33'; END IF;
-  IF v_visit_count >= 10   THEN v_new_stickers := v_new_stickers || 's34'; END IF;
+  IF v_visit_count >= 1    THEN v_new_stickers := v_new_stickers || 's33'::text; END IF;
+  IF v_visit_count >= 10   THEN v_new_stickers := v_new_stickers || 's34'::text; END IF;
 
   -- Premium
-  IF v_player.is_premium   THEN v_new_stickers := v_new_stickers || 's37'; END IF;
+  IF v_player.is_premium   THEN v_new_stickers := v_new_stickers || 's37'::text; END IF;
 
   -- ── Insert newly earned (skip duplicates via ON CONFLICT) ─────────────────
   DECLARE
