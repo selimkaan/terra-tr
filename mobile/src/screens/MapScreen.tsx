@@ -3,7 +3,8 @@
  * Full Mapbox map in dev build. Fallback list view in Expo Go.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, View, Text, Pressable, Alert, FlatList, Vibration, Modal, ActivityIndicator } from "react-native";
+import { StyleSheet, View, Text, Pressable, Alert, FlatList, Vibration, Modal, ActivityIndicator, Linking } from "react-native";
+import * as Location from "expo-location";
 import * as C from "../theme/colors";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -48,6 +49,10 @@ function friendlyError(msg: string): string {
     return "Your location jumped too fast — wait a moment and try again.";
   if (/capture token|no.?token/i.test(msg))
     return "No capture tokens left — they refill at midnight.";
+  if (/only allowed between/i.test(msg))
+    return "Captures are open 08:00–20:00. Scout your targets now and strike in the morning!";
+  if (/captured today|protected until midnight/i.test(msg))
+    return "This base was captured today — it's protected until midnight.";
   return msg;
 }
 const CORRIDOR_RADIUS = 1000;
@@ -71,7 +76,7 @@ export default function MapScreen() {
   const insets = useSafeAreaInsets();
   const player = useGameStore((s) => s.player);
   const bases = useGameStore((s) => s.bases);
-  const setBases = useGameStore((s) => s.setBases);
+  const mergeBases = useGameStore((s) => s.mergeBases);
   const userLat = useGameStore((s) => s.userLat);
   const userLon = useGameStore((s) => s.userLon);
   const gpsAccuracy = useGameStore((s) => s.gpsAccuracy);
@@ -162,7 +167,7 @@ export default function MapScreen() {
           const lon = lonRef.current;
           if (lat == null || lon == null) return;
           basesApi.list(cityId, lat, lon)
-            .then((r) => useGameStore.getState().setBases(r.bases))
+            .then((r) => useGameStore.getState().mergeBases(r.bases))
             .catch(() => {});
         }, 500);
       })
@@ -173,10 +178,9 @@ export default function MapScreen() {
     };
   }, [cityId]);
 
-  // Token refill countdown — tokens reset at local midnight
+  // Token refill countdown — tokens reset at local midnight (5/day for everyone)
   useEffect(() => {
     const update = () => {
-      if (player?.is_premium) { setTokenCountdown(""); return; }
       const now = new Date();
       const midnight = new Date(now);
       midnight.setHours(24, 0, 0, 0); // next local midnight
@@ -188,7 +192,7 @@ export default function MapScreen() {
     update();
     const t = setInterval(update, 60_000);
     return () => clearInterval(t);
-  }, [player?.is_premium]);
+  }, []);
 
   // Realtime subscription for unread notification count — replaces 30s polling.
   // One initial fetch + listen for INSERT/UPDATE on the notifications table.
@@ -280,29 +284,32 @@ export default function MapScreen() {
   const [basesGenerating, setBasesGenerating] = useState(false);
   useEffect(() => {
     let pollInterval: ReturnType<typeof setInterval> | null = null;
+    let pollMs = 300_000;
+    const setPoll = (ms: number) => {
+      if (pollMs === ms && pollInterval) return;
+      pollMs = ms;
+      if (pollInterval) clearInterval(pollInterval);
+      pollInterval = setInterval(fetchBases, ms);
+    };
     const fetchBases = () => {
       const lat = latRef.current;
       const lon = lonRef.current;
       if (lat == null || lon == null) return;
       basesApi.list(cityId, lat, lon).then((res: any) => {
-        setBases(res.bases);
+        // Merge — never wipe bases already discovered this session
+        mergeBases(res.bases);
         const generating = res.generating === true;
         setBasesGenerating(generating);
-        // If bases are empty and generation was triggered, poll every 10s until bases appear
-        if (res.bases.length === 0 && generating && pollInterval) {
-          clearInterval(pollInterval);
-          pollInterval = setInterval(fetchBases, 10_000);
-        } else if (res.bases.length > 0 && pollInterval) {
-          clearInterval(pollInterval);
-          pollInterval = setInterval(fetchBases, 300_000);
-        }
+        // While the server is generating this region (or its neighbors),
+        // poll fast so new bases stream in; otherwise refresh every 5 min.
+        setPoll(generating ? 10_000 : 300_000);
       }).catch((err: any) => {
         if (__DEV__) console.error("[MapScreen] bases fetch failed:", err?.message ?? err);
       });
     };
     hasFetchedBases.current = true;
     fetchBases();
-    pollInterval = setInterval(fetchBases, 300_000);
+    pollInterval = setInterval(fetchBases, pollMs);
     return () => { if (pollInterval) clearInterval(pollInterval); };
   }, [cityId, hasCoords]);
 
@@ -357,7 +364,7 @@ export default function MapScreen() {
       }
       // Refresh bases and player stats in parallel so HUD updates immediately
       basesApi.list(cityId, userLat, userLon)
-        .then((r) => useGameStore.getState().setBases(r.bases))
+        .then((r) => useGameStore.getState().mergeBases(r.bases))
         .catch(() => {});
       playersApi.getMe().then(setPlayer).catch(() => {});
     } catch (e: any) {
@@ -382,7 +389,7 @@ export default function MapScreen() {
       Alert.alert("Fortified!", msg, [{ text: "Done" }]);
       playFortify();
       basesApi.list(cityId, userLat, userLon)
-        .then((r) => useGameStore.getState().setBases(r.bases))
+        .then((r) => useGameStore.getState().mergeBases(r.bases))
         .catch(() => {});
       playersApi.getMe().then(setPlayer).catch(() => {});
     } catch (e: any) {
@@ -455,6 +462,54 @@ export default function MapScreen() {
     return result;
   }, [allTeamsCorridorMap, bases, player?.team_id, player?.id]);
 
+  // Share-worthy transitions — stronghold earned, corridor formed/expanded.
+  // These card types existed in ShareCard but were never triggered.
+  const prevStrongholdIds = useRef<Set<string>>(new Set());
+  const prevMaxCorridor = useRef(0);
+  const shareInit = useRef(false);
+  useEffect(() => {
+    if (!player) return;
+    const own = bases.filter(
+      (b) => b.captured_by === player.id || (player.team_id && b.team_id === player.team_id),
+    );
+    const strongholds = new Set(own.filter((b) => b.is_stronghold).map((b) => b.id));
+    let maxCorridor = 0;
+    for (const b of own) {
+      const size = teamCorridorMap.get(b.id)?.size ?? 1;
+      if (size > maxCorridor) maxCorridor = size;
+    }
+
+    if (shareInit.current) {
+      let moment: ShareMoment | null = null;
+      for (const id of strongholds) {
+        if (!prevStrongholdIds.current.has(id)) {
+          const b = own.find((x) => x.id === id);
+          moment = {
+            type: "stronghold",
+            title: "Stronghold Earned! ⭐",
+            subtitle: `${b?.name ?? "Your base"} — held 7 days straight.`,
+            stat: "7-day hold",
+            baseName: b?.name,
+          };
+          break;
+        }
+      }
+      if (!moment && maxCorridor >= 2 && maxCorridor > prevMaxCorridor.current) {
+        moment = {
+          type: "corridor_formed",
+          title: maxCorridor === 2 ? "Corridor Formed!" : "Corridor Expanded!",
+          subtitle: `${maxCorridor} connected bases earning ×${corridorMult(maxCorridor).toFixed(2)} passive points.`,
+          stat: `${maxCorridor} bases linked`,
+        };
+      }
+      if (moment) setShareMoment(moment);
+    }
+
+    prevStrongholdIds.current = strongholds;
+    prevMaxCorridor.current = maxCorridor;
+    shareInit.current = true;
+  }, [bases, player?.id, player?.team_id, teamCorridorMap]);
+
   // Individual pts/hr: (base_rate × corridor_mult + consecutive_days) per own base.
   // Matches server formula: ROUND(SUM(r_mult * 2 + consecutive_days))
   const ptsPerHour = React.useMemo(() => {
@@ -516,14 +571,6 @@ export default function MapScreen() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
-  // Longest consecutive_days across all bases owned by this player / their team.
-  const longestStreak = React.useMemo(() => {
-    if (!player) return 0;
-    const myBasesList = player.team_id
-      ? bases.filter((b) => b.team_id === player.team_id)
-      : bases.filter((b) => b.captured_by === player.id);
-    return myBasesList.reduce((max, b) => Math.max(max, b.consecutive_days ?? 0), 0);
-  }, [bases, player?.team_id, player?.id]);
 
   // Fetch player rank from personal leaderboard — refresh when season_points change.
   useEffect(() => {
@@ -871,10 +918,8 @@ export default function MapScreen() {
       <View style={styles.hudRow}>
         <Text style={styles.hudLabel}>Tokens</Text>
         <View style={{ alignItems: "flex-end" }}>
-          <Text style={styles.hudValue}>
-            {player?.is_premium ? `${player?.capture_tokens ?? 20}/20` : `${player?.capture_tokens ?? 0}/5`}
-          </Text>
-          {!player?.is_premium && tokenCountdown ? (
+          <Text style={styles.hudValue}>{`${player?.capture_tokens ?? 0}/5`}</Text>
+          {tokenCountdown ? (
             <Text style={styles.hudCountdown}>reset in {tokenCountdown}</Text>
           ) : null}
         </View>
@@ -891,9 +936,11 @@ export default function MapScreen() {
       </View>
       <View style={styles.hudDivider} />
       <View style={styles.hudRow}>
-        <Text style={styles.hudLabel}>Best Streak</Text>
-        <Text style={[styles.hudValue, longestStreak >= 7 && { color: "#FFD700" }]}>
-          {longestStreak > 0 ? `${longestStreak}d${longestStreak >= 7 ? " ⭐" : ""}` : "—"}
+        <Text style={styles.hudLabel}>Day Streak</Text>
+        <Text style={[styles.hudValue, (player?.daily_streak ?? 0) >= 3 && { color: "#FFD700" }]}>
+          {(player?.daily_streak ?? 0) > 0
+            ? `${player!.daily_streak}d${(player!.daily_streak ?? 0) >= 3 ? " 🔥" : ""}`
+            : "—"}
         </Text>
       </View>
       <View style={styles.hudDivider} />
@@ -960,7 +1007,7 @@ export default function MapScreen() {
   };
 
   const risingButton = (
-    <Pressable style={styles.risingBtn} onPress={handleOpenRising} hitSlop={8}>
+    <Pressable style={styles.risingBtn} onPress={handleOpenRising} hitSlop={8} accessibilityLabel="Rising targets — highest value enemy bases" accessibilityRole="button">
       <Text style={styles.risingBtnText}>🎯</Text>
     </Pressable>
   );
@@ -1009,6 +1056,49 @@ export default function MapScreen() {
       />
     </View>
     </Modal>
+  );
+
+  // Location-off banner — without GPS the map is a silent dead end.
+  const [locationPromptBusy, setLocationPromptBusy] = useState(false);
+  const handleEnableLocation = useCallback(async () => {
+    if (locationPromptBusy) return;
+    setLocationPromptBusy(true);
+    try {
+      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
+      if (status !== "granted" && !canAskAgain) {
+        // Permanently denied — the OS settings screen is the only path left.
+        Linking.openSettings();
+      }
+    } finally {
+      setLocationPromptBusy(false);
+    }
+  }, [locationPromptBusy]);
+
+  const locationBanner = userLat == null && (
+    <Pressable style={styles.locationBanner} onPress={handleEnableLocation} accessibilityRole="button" accessibilityLabel="Enable location to play">
+      <Text style={styles.locationBannerIcon}>📍</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.locationBannerTitle}>Enable location to play</Text>
+        <Text style={styles.locationBannerSub}>Terra finds real bases near you — tap to turn on GPS</Text>
+      </View>
+    </Pressable>
+  );
+
+  // New-season banner — the monthly reset is the retention engine; make day 1
+  // feel like a land rush instead of an unexplained empty map.
+  const [seasonBannerDismissed, setSeasonBannerDismissed] = useState(false);
+  const isResetDay = new Date().getDate() === 1;
+  const seasonBanner = isResetDay && !seasonBannerDismissed && ftueStep >= 5 && (
+    <View style={styles.seasonBanner}>
+      <Text style={styles.seasonBannerIcon}>🚩</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.seasonBannerTitle}>New season — the map is reset!</Text>
+        <Text style={styles.seasonBannerSub}>Every base is neutral. Claim territory before anyone else.</Text>
+      </View>
+      <Pressable onPress={() => setSeasonBannerDismissed(true)} hitSlop={12} accessibilityLabel="Dismiss" accessibilityRole="button">
+        <Text style={styles.seasonBannerClose}>✕</Text>
+      </Pressable>
+    </View>
   );
 
   const anonBanner = !player?.username && ftueStep >= 5 && (
@@ -1080,6 +1170,8 @@ export default function MapScreen() {
             </View>
           }
         />
+        {locationBanner}
+        {seasonBanner}
         {hudTokens}
         {tutorialButton}
         {selectedBase && (
@@ -1090,7 +1182,7 @@ export default function MapScreen() {
             onFortify={() => handleFortify(selectedBase)}
             onVisit={() => {
               if (!activeVisitIds.has(selectedBase.id)) {
-                Alert.alert("Visit Started", "+10 pts! You'll earn +3 pts/hr until this base is captured.");
+                Alert.alert("Visit Started", "+10 pts! You earn +3 pts/hr while you stay within 100m.");
               }
               triggerVisit(selectedBase);
             }}
@@ -1486,6 +1578,8 @@ export default function MapScreen() {
 
       </MapboxGL.MapView>
 
+      {locationBanner}
+      {seasonBanner}
       {hudTokens}
 
       {/* Navigation card — hidden during FTUE (guide banner handles it) */}
@@ -1541,9 +1635,12 @@ export default function MapScreen() {
             <Pressable
               style={[styles.navMode3DBtn, navMode3D && styles.navMode3DBtnActive]}
               onPress={() => setNavMode3D((v) => !v)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: navMode3D }}
+              accessibilityLabel={navMode3D ? "Exit 3D follow mode" : "Enter 3D follow mode"}
             >
               <Text style={[styles.navMode3DText, navMode3D && styles.navMode3DTextActive]}>
-                {navMode3D ? "3D" : "3D"}
+                {navMode3D ? "Exit 3D" : "3D"}
               </Text>
             </Pressable>
           </View>
@@ -1558,7 +1655,7 @@ export default function MapScreen() {
           onFortify={() => handleFortify(selectedBase)}
           onVisit={() => {
             if (!activeVisitIds.has(selectedBase.id)) {
-              Alert.alert("Visit Started", "+10 pts! You'll earn +3 pts/hr until this base is captured.");
+              Alert.alert("Visit Started", "+10 pts! You earn +3 pts/hr while you stay within 100m.");
             }
             triggerVisit(selectedBase);
           }}
@@ -1595,6 +1692,8 @@ export default function MapScreen() {
         style={styles.plannerBtn}
         onPress={() => setPlannerVisible(true)}
         hitSlop={8}
+        accessibilityLabel="Plan a capture run"
+        accessibilityRole="button"
       >
         <Text style={styles.plannerBtnText}>🗺️</Text>
       </Pressable>
@@ -1641,6 +1740,45 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
   },
+  locationBanner: {
+    position: "absolute",
+    top: 150,
+    left: 20,
+    right: 20,
+    zIndex: 100,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#2A1A00",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.ORANGE + "66",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  locationBannerIcon: { fontSize: 22 },
+  locationBannerTitle: { color: "#FFB74D", fontSize: 14, fontWeight: "700" },
+  locationBannerSub: { color: "#CC9A66", fontSize: 12, marginTop: 2 },
+  seasonBanner: {
+    position: "absolute",
+    top: 100,
+    left: 20,
+    right: 20,
+    zIndex: 99,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#0A1A0A",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.BRAND_GREEN + "66",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  seasonBannerIcon: { fontSize: 22 },
+  seasonBannerTitle: { color: C.BRAND_GREEN, fontSize: 14, fontWeight: "700" },
+  seasonBannerSub: { color: "#7BAE7B", fontSize: 12, marginTop: 2 },
+  seasonBannerClose: { color: "#557755", fontSize: 16, fontWeight: "600" },
   hud: {
     position: "absolute",
     top: 56,
@@ -1744,7 +1882,7 @@ const styles = StyleSheet.create({
   devBannerText: { color: "#888", fontSize: 12 },
   anonBanner: {
     position: "absolute",
-    bottom: 24,
+    bottom: 96, // above the ?, 🔔, 🗺️ button row (bottom: 52, height 34)
     left: 16,
     right: 16,
     backgroundColor: "rgba(0,0,0,0.75)",

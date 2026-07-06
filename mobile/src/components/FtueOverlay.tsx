@@ -38,6 +38,10 @@ export default function FtueOverlay() {
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [usernameError, setUsernameError] = useState("");
+  // Must be declared before any early return — hooks after a conditional
+  // return crash React ("Rendered more hooks...") the first time step 4 renders.
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   // Pulse animation for the guide banner
   const pulseAnim = useMemo(() => new Animated.Value(1), []);
@@ -101,6 +105,28 @@ export default function FtueOverlay() {
         : 0;
     const arrow = arrowChar(dir);
     const inRange = nearest.dist <= 100;
+    // Captures only work 08:00–20:00 — don't send a night-time installer on a
+    // walk that ends in a server rejection.
+    const hourNow = new Date().getHours();
+    const windowOpen = hourNow >= 8 && hourNow < 20;
+
+    if (!windowOpen) {
+      return (
+        <Animated.View style={[styles.guideBanner, { transform: [{ scale: pulseAnim }] }]} pointerEvents="box-none">
+          <Pressable style={styles.guideClose} onPress={() => setFtueStep(5)} hitSlop={12}>
+            <Text style={styles.guideCloseText}>✕</Text>
+          </Pressable>
+          <Text style={styles.guideArrow}>🌙</Text>
+          <View style={styles.guideTextCol}>
+            <Text style={styles.guideTitle}>Captures open at 08:00</Text>
+            <Text style={styles.guideSub}>
+              Your first target is {nearest.base.name}, {nearest.dist}m away. Scout the map
+              tonight — capture it in the morning.
+            </Text>
+          </View>
+        </Animated.View>
+      );
+    }
 
     return (
       <Animated.View
@@ -155,9 +181,6 @@ export default function FtueOverlay() {
       </View>
     );
   }
-
-  const [ageConfirmed, setAgeConfirmed] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
 
   const handleFinish = async () => {
     const name = username.trim();
@@ -262,6 +285,18 @@ export default function FtueOverlay() {
       <Pressable onPress={() => { const { router } = require("expo-router"); router.push("/privacy"); }} style={{ marginTop: 8 }}>
         <Text style={{ color: "#666", fontSize: 11, textAlign: "center", textDecorationLine: "underline" }}>
           By continuing, you agree to our Privacy Policy
+        </Text>
+      </Pressable>
+      {/* Never trap the player in the signup modal — the map's anon banner
+          keeps offering account creation later. */}
+      <Pressable
+        onPress={() => setFtueStep(5)}
+        style={{ marginTop: 14, padding: 8 }}
+        accessibilityRole="button"
+        accessibilityLabel="Skip account creation for now"
+      >
+        <Text style={{ color: C.TEXT_SECONDARY, fontSize: 14, textAlign: "center" }}>
+          Maybe later
         </Text>
       </Pressable>
     </View>

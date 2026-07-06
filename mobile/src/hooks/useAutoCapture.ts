@@ -130,8 +130,9 @@ export function useAutoCapture(): {
 
       const { isCapturable, isFortifiable, isVisitable } = getBaseEligibility(base, p, today, inCaptureWindow);
 
-      // ── AUTO-CAPTURE (premium only) ────────────────────────────────────────
-      if (p.is_premium && inRange && isCapturable) {
+      // ── AUTO-CAPTURE (premium only; tokens are 5/day flat for everyone,
+      //    so skip when empty — ghost bases stay token-free) ──────────────────
+      if (p.is_premium && inRange && isCapturable && ((p.capture_tokens ?? 0) > 0 || base.is_ghost)) {
         const lastTry = lastCapAttempt.current.get(base.id) ?? 0;
         if (now - lastTry > CAPTURE_COOLDOWN_MS) {
           lastCapAttempt.current.set(base.id, now);
@@ -144,7 +145,7 @@ export function useAutoCapture(): {
               Alert.alert(`${base.name} captured!`, msg, [{ text: "Nice!" }]);
               playersApi.getMe().then(setPlayer).catch(() => {});
               basesApi.list(p.city_id ?? null, userLat, userLon)
-                .then((r) => useGameStore.getState().setBases(r.bases))
+                .then((r) => useGameStore.getState().mergeBases(r.bases))
                 .catch(() => {});
             })
             .catch(() => {});
@@ -159,7 +160,7 @@ export function useAutoCapture(): {
           captureApi.fortify(base.id, userLat, userLon)
             .then(() => {
               basesApi.list(p.city_id ?? null, userLat, userLon)
-                .then((r) => useGameStore.getState().setBases(r.bases))
+                .then((r) => useGameStore.getState().mergeBases(r.bases))
                 .catch(() => {});
             })
             .catch(() => {});
@@ -172,8 +173,10 @@ export function useAutoCapture(): {
       }
 
       // ── VISIT TICKING (all players) ───────────────────────────────────────
-      // Once registered, visits earn +3 pts/hr passively — no need to stay nearby.
-      // Only cancelled when ownership changes.
+      // Visits earn +3 pts/hr WHILE IN RANGE (the server enforces proximity on
+      // every claim — locked design). Out of range: skip silently and resume
+      // when the player walks back; claiming anyway would just 400 and the
+      // retry would spam the API every 10s.
       const existing = visitState.current.get(base.id);
       if (existing) {
         const ownerChanged =
@@ -188,7 +191,7 @@ export function useAutoCapture(): {
             next.delete(base.id);
             return next;
           });
-        } else if (now - existing.lastAward >= VISIT_INTERVAL_MS) {
+        } else if (inRange && now - existing.lastAward >= VISIT_INTERVAL_MS) {
           const prevLastAward = existing.lastAward;
           existing.lastAward = now;
           if (userLat != null && userLon != null) {
@@ -238,7 +241,7 @@ export function useAutoCapture(): {
 
           const { isCapturable, isFortifiable, isVisitable } = getBaseEligibility(base, p, today, inCaptureWindow);
 
-          if (isCapturable) {
+          if (isCapturable && ((p.capture_tokens ?? 0) > 0 || base.is_ghost)) {
             const lastTry = lastCapAttempt.current.get(base.id) ?? 0;
             if (now - lastTry > CAPTURE_COOLDOWN_MS) {
               lastCapAttempt.current.set(base.id, now);
@@ -248,7 +251,7 @@ export function useAutoCapture(): {
                   Alert.alert(`${base.name} captured!`, `+${res.points_awarded} pts`, [{ text: "Nice!" }]);
                   playersApi.getMe().then(setPlayer).catch(() => {});
                   basesApi.list(p.city_id ?? null, userLat, userLon)
-                    .then((r) => useGameStore.getState().setBases(r.bases))
+                    .then((r) => useGameStore.getState().mergeBases(r.bases))
                     .catch(() => {});
                 })
                 .catch(() => {});
@@ -262,7 +265,7 @@ export function useAutoCapture(): {
               captureApi.fortify(base.id, userLat, userLon)
                 .then(() => {
                   basesApi.list(p.city_id ?? null, userLat, userLon)
-                    .then((r) => useGameStore.getState().setBases(r.bases))
+                    .then((r) => useGameStore.getState().mergeBases(r.bases))
                     .catch(() => {});
                 })
                 .catch(() => {});

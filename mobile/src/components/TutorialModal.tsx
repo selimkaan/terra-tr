@@ -34,12 +34,12 @@ const SECTIONS: Section[] = [
   {
     icon: "⚡",
     title: "Capturing a Base",
-    body: "Get within 100m of a base and tap Capture — ownership transfers instantly and the base locks until midnight. You cannot capture your own base or a teammate's base. Captures are only allowed between 08:00 and 20:00 local time.\n\nPremium: capture and fortify trigger automatically when you walk within range — no tap needed.",
+    body: "Get within 100m of a base and tap Capture — ownership transfers instantly and the base locks until midnight. One exception: whoever just lost the base has 2 HOURS to sprint back and reclaim it. Win the revenge fight and it's truly yours.\n\nYou cannot capture your own base or a teammate's base. Captures are only allowed between 08:00 and 20:00 local time.\n\nPremium: capture and fortify trigger automatically when you walk within range — no tap needed.",
   },
   {
     icon: "🪙",
     title: "Capture Tokens",
-    body: "You have 5 capture tokens per day — each capture costs 1. Tokens reset at local midnight. Use them on the highest-value targets first.\n\nPremium players get 20 tokens per day.",
+    body: "Everyone gets 5 capture tokens per day — each capture costs 1. Tokens reset at local midnight. Use them on the highest-value targets first.\n\nGhost bases (inactive owners) cost no token.",
   },
   {
     icon: "📈",
@@ -49,7 +49,7 @@ const SECTIONS: Section[] = [
   {
     icon: "🔒",
     title: "Fortification",
-    body: "Capturing a base auto-fortifies it — locked until midnight. To keep it locked tomorrow, walk within 100m and tap Fortify. Each consecutive day you hold a base adds +1 pt/hr to your passive rate.\n\nFortification blocks captures but does not freeze the capture value — it still rises +10 overnight.\n\nFortifying your own base: +20 pts.\nFortifying a teammate's base: +30 pts.\n\nPremium: fortify triggers automatically on range entry.",
+    body: "Capturing a base auto-fortifies it — locked until midnight (except the 2-hour revenge window for the previous owner). To keep it locked tomorrow, walk within 100m and tap Fortify. Each consecutive day you hold a base adds +1 pt/hr to your passive rate.\n\nFortification blocks captures but does not freeze the capture value — it still rises +10 overnight.\n\nFortifying earns no points for your own base — it's a defensive choice. Fortifying a teammate's base earns +10 pts.\n\nPremium: fortify triggers automatically on range entry.",
   },
   {
     icon: "⭐",
@@ -79,22 +79,22 @@ const SECTIONS: Section[] = [
   {
     icon: "💰",
     title: "Passive Earnings",
-    body: "You earn points every hour for each base you hold — no need to be there.\n\nBase rate: 2 pts/hr per base. Each consecutive day you hold a base adds +1 pt/hr on top — capped at +7 — so a base held 7+ days running earns 9 pts/hr.\n\nBases within 1000m of each other form a corridor and multiply the base rate:\n\n1 base → 2 pts/hr\n2 connected → ×1.25 per base\n3 connected → ×1.60 per base\n4+ connected → ×2.00 per base\n\nNo limit to corridor size. Applies to solo players and teams equally.",
+    body: "You earn points every hour during play hours (08:00–20:00) for each base you hold — no need to be there. Nothing accrues overnight: the game rewards holding while the game is live.\n\nBase rate: 2 pts/hr per base. Each consecutive day you hold a base adds +1 pt/hr on top — capped at +7 — so a base held 7+ days running earns 9 pts/hr.\n\nBases within 1000m of each other form a corridor and multiply the base rate:\n\n1 base → ×1.00 (2 pts/hr)\n2 connected → ×1.25 per base\n3 connected → ×1.50 per base\n4 connected → ×1.75 per base\n5+ connected → ×2.00 per base\n\nNo limit to corridor size. Applies to solo players and teams equally.",
   },
   {
     icon: "👥",
     title: "Teams",
-    body: "Create or join a team of up to 5 players from anywhere — no location requirement. To join, use a team's 6-character join code. Find it in the Team tab and share it with your crew. The captain approves all join requests.\n\nTeammates cannot capture each other's bases — coordinate who covers which area. Any teammate can fortify any team base.",
+    body: "Create or join a team of up to 5 players. To join, use a team's 6-character join code — and be within 1.5 km of a teammate when you send the request (teams are neighborhood crews, not remote alliances). The captain approves all join requests.\n\nTeammates cannot capture each other's bases — coordinate who covers which area. Any teammate can fortify any team base.",
   },
   {
     icon: "🛡️",
     title: "Team Defense",
-    body: "Any teammate can fortify any base your team holds. If you own a base on the other side of the city, a nearby teammate can fortify it for you and earn +30 pts. The whole team benefits from everyone staying active.",
+    body: "Any teammate can fortify any base your team holds. If you own a base on the other side of the city, a nearby teammate can fortify it for you and earn +10 pts.\n\nHeads up: bigger teams share the glory — team points scale with diminishing returns (a full team of 5 earns about 2.2× a solo player, not 5×), so small crews stay competitive.",
   },
   {
     icon: "🦶",
     title: "Visit Bonus",
-    body: "Walk within 100m of any held base and tap Visit to earn +10 pts on arrival, then +3 pts/hr passively until someone captures the base. No need to stay nearby — just register once by walking there.\n\nWorks on your own bases, teammate bases, and locked enemy bases.\n\nPremium: visit starts automatically on range entry.\n\nMax 3 unique bases per day.",
+    body: "Walk within 100m of any held base and tap Visit to earn +10 pts on arrival, then +3 pts for every hour you stay in range. Great for parks you hang out in.\n\nWorks on your own bases, teammate bases, and locked enemy bases.\n\nPremium: visit starts automatically on range entry.\n\nMax 3 unique bases per day.",
   },
   {
     icon: "🌅",

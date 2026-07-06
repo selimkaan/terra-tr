@@ -6,27 +6,43 @@ from app.database import get_db
 from app.auth import get_current_player, invalidate_player_cache
 from app.cache import BoundedTTLCache
 from app.validation import validate_lat_lon
+from app.region_gen import geohash_encode, generate_area
 
 log = logging.getLogger("terra")
 router = APIRouter()
 
 # 30-second server-side cache for bases_near_point results.
-# Key: "{lat_grid}:{lon_grid}" where lat/lon are rounded to 3dp (~100m grid).
+# Key: "{lat_grid}:{lon_grid}:{radius}" where lat/lon are rounded to 3dp (~100m grid).
+# Empty results are never cached — during region generation a cached [] would
+# hide freshly generated bases for the TTL window.
 _BASES_CACHE = BoundedTTLCache(max_size=512, ttl=30)
 
 
-def _grid_key(lat: float, lon: float) -> str:
-    return f"{round(lat, 3)}:{round(lon, 3)}"
+def _grid_key(lat: float, lon: float, radius_m: int) -> str:
+    return f"{round(lat, 3)}:{round(lon, 3)}:{radius_m}"
 
 
-def invalidate_bases_cache(city_id: str) -> None:
-    """Drop all cached base results. Called after any capture or fortify."""
+def invalidate_bases_cache(city_id: str = "") -> None:
+    """Drop all cached base results. Called after any capture, fortify, or generation."""
     _BASES_CACHE.clear()
+
+
+def _mask_owner_usernames(rows: list) -> list:
+    """Privacy (locked design: enemies anonymous outside active captures).
+
+    The map list is an enumeration vector — exposing every holder's username
+    lets anyone map who owns what and when they're away. Clients show team
+    name/color, 'you' (matched by captured_by id), or 'a rival player'.
+    """
+    for r in rows:
+        if isinstance(r, dict) and r.get("captured_by_username") is not None:
+            r["captured_by_username"] = None
+    return rows
 
 
 def _bases_near_point_global(lat: float, lon: float, radius_m: int, db) -> list:
     """Load bases near a GPS point using the global (city-independent) RPC."""
-    key = _grid_key(lat, lon)
+    key = _grid_key(lat, lon, radius_m)
     cached = _BASES_CACHE.get(key)
     if cached is not None:
         return cached
@@ -35,14 +51,15 @@ def _bases_near_point_global(lat: float, lon: float, radius_m: int, db) -> list:
         "p_lon": lon,
         "p_radius_m": radius_m,
     }).execute()
-    data = result.data or []
-    _BASES_CACHE.set(key, data)
+    data = _mask_owner_usernames(result.data or [])
+    if data:
+        _BASES_CACHE.set(key, data)
     return data
 
 
 def _bases_near_point_legacy(city_id: str, lat: float, lon: float, radius_m: int, db) -> list:
     """Legacy city-scoped base loading (backward compat)."""
-    key = f"{city_id}:{_grid_key(lat, lon)}"
+    key = f"{city_id}:{_grid_key(lat, lon, radius_m)}"
     cached = _BASES_CACHE.get(key)
     if cached is not None:
         return cached
@@ -52,77 +69,38 @@ def _bases_near_point_legacy(city_id: str, lat: float, lon: float, radius_m: int
         "p_radius_m": radius_m,
         "p_city_id": city_id,
     }).execute()
-    data = result.data or []
-    _BASES_CACHE.set(key, data)
+    data = _mask_owner_usernames(result.data or [])
+    if data:
+        _BASES_CACHE.set(key, data)
     return data
 
 
-# ── Geohash utility (minimal, no external dep) ─────────────────────────────
+def _check_and_trigger_generation(lat: float, lon: float, db, background: BackgroundTasks) -> bool:
+    """Trigger in-process base generation for the player's cell if needed.
 
-_BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz"
-
-
-def _geohash_encode(lat: float, lon: float, precision: int = 4) -> str:
-    lat_range, lon_range = [-90.0, 90.0], [-180.0, 180.0]
-    bits = [16, 8, 4, 2, 1]
-    bit, ch, even, result = 0, 0, True, []
-    while len(result) < precision:
-        if even:
-            mid = (lon_range[0] + lon_range[1]) / 2
-            if lon > mid:
-                ch |= bits[bit]; lon_range[0] = mid
-            else:
-                lon_range[1] = mid
-        else:
-            mid = (lat_range[0] + lat_range[1]) / 2
-            if lat > mid:
-                ch |= bits[bit]; lat_range[0] = mid
-            else:
-                lat_range[1] = mid
-        even = not even
-        if bit < 4:
-            bit += 1
-        else:
-            result.append(_BASE32[ch]); bit = 0; ch = 0
-    return "".join(result)
-
-
-def _check_and_trigger_generation(lat: float, lon: float, db) -> bool:
-    """Check if the player's area needs base generation, trigger if needed. Returns True if triggered."""
-    gh = _geohash_encode(lat, lon, 4)
-    needs = db.rpc("region_needs_generation", {"p_geohash": gh}).execute()
-    if not needs.data:
-        return False
+    Returns True when generation is running (whether this request started it or
+    a previous one did), so the client can show a "discovering bases" state and
+    keep polling. Exactly one worker runs per cell thanks to the SQL claim.
+    """
+    gh = geohash_encode(lat, lon, 4)
     try:
-        import subprocess
-        import sys
-        import os
-        project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-        script = os.path.join(project_root, "tools", "generate_region.py")
-        if not os.path.exists(script):
-            script = os.path.join(os.getcwd(), "..", "tools", "generate_region.py")
-        if os.path.exists(script):
-            log_dir = os.path.join(project_root, "logs")
-            os.makedirs(log_dir, exist_ok=True)
-            log_file = os.path.join(log_dir, f"generate_region_{gh}.log")
-            fh = open(log_file, "a")
-            subprocess.Popen(
-                [sys.executable, script, "--lat", str(lat), "--lon", str(lon), "--neighbors"],
-                stdout=fh,
-                stderr=fh,
-            )
-            fh.close()  # fd is duplicated by Popen; close parent's copy
-            log.info("Triggered region generation for geohash %s (log: %s)", gh, log_file)
+        needs = db.rpc("region_needs_generation", {"p_geohash": gh}).execute()
+        if needs.data:
+            background.add_task(generate_area, db, lat, lon, invalidate_bases_cache)
+            log.info("Scheduled region generation for geohash %s", gh)
             return True
-        else:
-            log.warning("generate_region.py not found — tried %s", script)
+        # Not "needed" can still mean "in flight" — surface that to the client.
+        pending = db.rpc("region_is_generating", {"p_geohash": gh}).execute()
+        return bool(pending.data)
     except Exception:
-        log.exception("Failed to trigger region generation")
-    return False
+        # Migration 066 not applied yet or transient DB error — never block base listing.
+        log.exception("Region generation check failed for %s", gh)
+        return False
 
 
 @router.get("")
 def list_bases(
+    background: BackgroundTasks,
     lat: float = Query(..., description="Player latitude"),
     lon: float = Query(..., description="Player longitude"),
     city_id: str = Query(None, description="City ID (optional, for backward compat)"),
@@ -140,8 +118,8 @@ def list_bases(
         raise HTTPException(status_code=400, detail=str(e))
     radius_m = min(radius_m, 50_000)
 
-    # Check if region needs generation (non-blocking)
-    generating = _check_and_trigger_generation(lat, lon, db)
+    # Check if region needs generation (runs in background after the response)
+    generating = _check_and_trigger_generation(lat, lon, db, background)
 
     if city_id:
         bases = _bases_near_point_legacy(city_id, lat, lon, radius_m, db)
@@ -297,7 +275,7 @@ def get_base(base_id: str, db=Depends(get_db)):
     result = db.table("bases_with_owner").select("*").eq("id", base_id).maybe_single().execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Base not found")
-    return result.data
+    return _mask_owner_usernames([result.data])[0]
 
 
 @router.get("/{base_id}/history")

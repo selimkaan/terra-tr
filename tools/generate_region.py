@@ -245,7 +245,7 @@ def query_overpass(south: float, west: float, north: float, east: float) -> list
 
     if resp.status_code != 200:
         print(f"  Overpass API error: {resp.status_code} — {resp.text[:200]}", file=sys.stderr)
-        return []
+        return None  # None = API failure; [] = genuinely no features
 
     data = resp.json()
     elements = data.get("elements", [])
@@ -465,8 +465,26 @@ def generate_region(geohash: str, db=None, season_id: str = None, city_id: str =
 
     # Query Overpass
     t0 = time.time()
-    elements = query_overpass(south, west, north, east)
+    try:
+        elements = query_overpass(south, west, north, east)
+    except Exception as e:
+        elements = None
+        print(f"  Overpass request raised: {e}", file=sys.stderr)
     query_ms = int((time.time() - t0) * 1000)
+
+    if elements is None:
+        # API failure (rate limit, timeout) — mark 'failed' so it retries later.
+        # Never mark 'empty' here: that would permanently kill generation for
+        # this cell for the whole season.
+        db.table("regions").upsert({
+            "geohash": geohash,
+            "season_id": season_id,
+            "base_count": 0,
+            "osm_query_ms": query_ms,
+            "status": "failed",
+        }).execute()
+        print(f"  Overpass failed — region marked 'failed' (will retry)")
+        return {"geohash": geohash, "status": "failed", "base_count": 0}
 
     if not elements:
         insert_bases(db, geohash, [], season_id, query_ms, city_id)

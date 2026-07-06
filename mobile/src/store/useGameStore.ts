@@ -38,6 +38,11 @@ interface GameState {
   setPlayer: (p: Player | null) => void;
   setTeam: (t: Team | null) => void;
   setBases: (b: Base[]) => void;
+  /** Merge freshly fetched bases into the session's base set.
+   *  Fetched bases replace stale copies by id; bases discovered earlier this
+   *  session but outside the current fetch radius are KEPT, so the map never
+   *  wipes while moving or while a region is still generating. */
+  mergeBases: (b: Base[]) => void;
   updateBase: (b: Base) => void;
   setUserLocation: (lat: number, lon: number, accuracy?: number) => void;
   setHeading: (heading: number) => void;
@@ -60,6 +65,13 @@ export const useGameStore = create<GameState>((set) => ({
   setPlayer: (p) => set({ player: p }),
   setTeam: (t) => set({ team: t }),
   setBases: (b) => set({ bases: b }),
+  mergeBases: (fetched) =>
+    set((s) => {
+      if (fetched.length === 0) return s; // never wipe on a transient empty result
+      const byId = new Map(s.bases.map((b) => [b.id, b]));
+      for (const b of fetched) byId.set(b.id, b);
+      return { bases: Array.from(byId.values()) };
+    }),
   updateBase: (updated) =>
     set((s) => ({ bases: s.bases.map((b) => (b.id === updated.id ? updated : b)) })),
   setUserLocation: (lat, lon, accuracy) => set({ userLat: lat, userLon: lon, gpsAccuracy: accuracy ?? null }),

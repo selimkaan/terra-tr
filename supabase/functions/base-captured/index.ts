@@ -73,7 +73,7 @@ Deno.serve(async (req) => {
     title: `🚨 ${base_name} was captured!`,
     body: is_koth
       ? `${attacker} just took it. King of the Hill — you can reclaim it in 1 hour!`
-      : `${attacker} just took it. Reclaim it tomorrow — their lock expires at midnight.`,
+      : `${attacker} just took it. Sprint back — you have 2 HOURS to take it back!`,
     sound: "default",
     channelId: "game-alerts",
     priority: "high",

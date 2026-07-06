@@ -129,6 +129,11 @@ export default function BasePanelSheet({
   // isMyCapture: player personally captured it (to distinguish for fortify bonus labelling)
   const isMyCapture = playerId !== null && base.captured_by === playerId;
 
+  // Capture window 08:00–20:00 — must match backend settings.capture_window_*.
+  // Device-local time ≈ city-local time for a walk-outside game.
+  const hourNow = new Date().getHours();
+  const captureWindowOpen = hourNow >= 8 && hourNow < 20;
+
   const isFortified = base.fortified_until === today;
   // Same-day fortification: a base captured today is auto-fortified until midnight — cannot be recaptured.
   // KOTH bases use a 1hr cooldown instead of same-day protection, so capturedToday is false for them.
@@ -163,7 +168,7 @@ export default function BasePanelSheet({
     : base.team_name
     ? `Held by ${base.team_name}`
     : base.captured_by
-    ? "Held by anonymous"
+    ? "Held by a rival player"
     : "Neutral";
 
   // What the attacker would earn per hour AFTER capturing (consecutive_days resets to 0)
@@ -465,9 +470,9 @@ export default function BasePanelSheet({
                   <Text style={[styles.btnText, styles.btnTextMuted]}>KOTH bases cannot be fortified</Text>
                 </View>
               ) : inRange ? (
-                  <Pressable style={[styles.btn, styles.btnFortify]} onPress={onFortify} accessibilityLabel={isMyCapture ? "Fortify your base, plus 20 points" : "Fortify teammate's base, plus 30 points"} accessibilityRole="button">
+                  <Pressable style={[styles.btn, styles.btnFortify]} onPress={onFortify} accessibilityLabel={isMyCapture ? "Fortify your base, blocks captures today" : "Fortify teammate's base, plus 10 points"} accessibilityRole="button">
                     <Text style={styles.btnText}>
-                      {isMyCapture ? "Fortify Base (+20 pts)" : "Fortify Teammate's Base (+30 pts)"}
+                      {isMyCapture ? "Fortify Base (blocks captures today)" : "Fortify Teammate's Base (+10 pts)"}
                     </Text>
                   </Pressable>
               ) : (
@@ -478,11 +483,11 @@ export default function BasePanelSheet({
               {inRange && (
                 isVisiting ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
+                    <Text style={styles.btnText}>Visiting — +3 pts/hr while nearby</Text>
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit} accessibilityLabel="Visit base, plus 10 points then 3 per hour" accessibilityRole="button">
-                    <Text style={styles.btnText}>Visit (+10 pts, then +3 pts/hr until captured)</Text>
+                    <Text style={styles.btnText}>Visit (+10 pts, +3 pts/hr while nearby)</Text>
                   </Pressable>
                 )
               )}
@@ -493,7 +498,7 @@ export default function BasePanelSheet({
               {/* Primary action: VISIT */}
               {isVisiting ? (
                 <View style={[styles.btn, styles.btnVisiting]}>
-                  <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
+                  <Text style={styles.btnText}>Visiting — +3 pts/hr while nearby</Text>
                 </View>
               ) : inRange ? (
                 isPremium ? (
@@ -502,7 +507,7 @@ export default function BasePanelSheet({
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit} accessibilityLabel="Visit base, plus 10 points then 3 per hour" accessibilityRole="button">
-                    <Text style={styles.btnText}>Visit (+10 pts, then +3 pts/hr until captured)</Text>
+                    <Text style={styles.btnText}>Visit (+10 pts, +3 pts/hr while nearby)</Text>
                   </Pressable>
                 )
               ) : (
@@ -526,19 +531,29 @@ export default function BasePanelSheet({
               <View style={styles.capturedTodayBox}>
                 <Text style={styles.capturedTodayBody}>
                   {isNeutral
-                    ? `Claim it — yours until midnight. Return tomorrow to fortify and start building your streak: each consecutive day you fortify adds +1 pt/hr.\n\nCapture nearby bases to form a corridor and multiply your passive earnings (×1.25–×2.00).`
-                    : `Take it — locked until midnight the moment you capture. Come back tomorrow to fortify and hold your ground — every consecutive day fortified adds +1 pt/hr.\n\nCapture nearby bases to form a corridor and multiply your passive earnings (×1.25–×2.00).`}
+                    ? `Claim it — yours until midnight (but whoever just lost a base gets 2 hours to strike back). Return tomorrow to fortify and start building your streak: each consecutive day you fortify adds +1 pt/hr.\n\nCapture nearby bases to form a corridor and multiply your passive earnings (×1.25–×2.00).`
+                    : `Take it — protected until midnight, except the previous owner has 2 hours to win it back. Expect a fight!\n\nCome back tomorrow to fortify — every consecutive day fortified adds +1 pt/hr. Capture nearby bases to form a corridor and multiply your passive earnings (×1.25–×2.00).`}
                 </Text>
               </View>
-              {!isPremium && captureTokens !== undefined && inRange && (
+              {captureTokens !== undefined && inRange && (
                 <Text style={styles.tokenNote}>
                   {captureTokens > 0
                     ? `${captureTokens} capture${captureTokens !== 1 ? "s" : ""} left today`
                     : "No captures left — refills at midnight"}
                 </Text>
               )}
-              {inRange ? (
-                captureTokens === 0 && !isPremium ? (
+              {!captureWindowOpen ? (
+                // Never show an enabled Capture button the server will reject —
+                // evening installs used to walk to a base and hit a raw error.
+                <View style={[styles.btn, styles.btnOwned]}>
+                  <Text style={[styles.btnText, styles.btnTextMuted]}>
+                    {new Date().getHours() < 8
+                      ? "Captures open at 08:00 — scout your targets now"
+                      : "Captures closed for tonight — they reopen at 08:00"}
+                  </Text>
+                </View>
+              ) : inRange ? (
+                captureTokens === 0 ? (
                   <View style={[styles.btn, styles.btnOwned]}>
                     <Text style={[styles.btnText, styles.btnTextMuted]}>No captures left — refills at midnight</Text>
                   </View>
@@ -555,11 +570,11 @@ export default function BasePanelSheet({
               {base.captured_by && inRange && (
                 isVisiting ? (
                   <View style={[styles.btn, styles.btnVisiting]}>
-                    <Text style={styles.btnText}>Visiting — +3 pts/hr until captured</Text>
+                    <Text style={styles.btnText}>Visiting — +3 pts/hr while nearby</Text>
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnVisit]} onPress={onVisit} accessibilityLabel="Visit base, plus 10 points then 3 per hour" accessibilityRole="button">
-                    <Text style={styles.btnText}>Visit (+10 pts, then +3 pts/hr until captured)</Text>
+                    <Text style={styles.btnText}>Visit (+10 pts, +3 pts/hr while nearby)</Text>
                   </Pressable>
                 )
               )}

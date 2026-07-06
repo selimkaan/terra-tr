@@ -46,8 +46,10 @@ from app.validation import validate_lat_lon
 
 router = APIRouter()
 
-FORTIFY_OWN_PTS      = 20
-FORTIFY_TEAMMATE_PTS = 30
+# Fortify is a defensive choice, not an income source (design-pillar fix):
+# 0 pts for your own base, small +10 coordination reward for a teammate's.
+FORTIFY_OWN_PTS      = 0
+FORTIFY_TEAMMATE_PTS = 10
 
 
 def _check_capture_window(city_id: str, db) -> None:
@@ -111,6 +113,19 @@ def _check_stickers(db, player_id: str) -> None:
         log.exception("Failed to check sticker achievements")
 
 
+def _insert_team_capture_chat_message(db, team_id: str, username: str, base_name: str, points: int) -> None:
+    """System chat message so teammates see captures as they happen."""
+    try:
+        db.table("team_chat_messages").insert({
+            "team_id": team_id,
+            "player_id": None,
+            "type": "system",
+            "body": f"{username} captured {base_name} (+{points} pts)!",
+        }).execute()
+    except Exception:
+        log.exception("Failed to insert team capture chat message")
+
+
 _ERROR_CODE_TO_HTTP = {
     "not_found":        404,
     "forbidden":        403,
@@ -134,7 +149,7 @@ def _insert_base_lost_notification(db, prev_owner_id: str, base_name: str, attac
             "player_id": prev_owner_id,
             "type":      "base_lost",
             "title":     "Base Lost!",
-            "body":      f"{base_name} was captured by {attacker_username}. Take it back!",
+            "body":      f"{base_name} was captured by {attacker_username}. You have 2 hours to take it back!",
             "data":      {"base_name": base_name, "attacker_username": attacker_username},
             "read":      False,
         }).execute()
@@ -223,13 +238,15 @@ def start_capture(
         )
         raise
 
-    # 3. Idempotency — reject duplicate capture within 10s (network retransmit)
+    # 3. Idempotency — reject duplicate capture within 10s (network retransmit).
+    # capture_events columns are attacker_id/completed_at (NOT player_id/created_at —
+    # using the wrong names makes PostgREST error and 500s every capture).
     recent_capture = (
         db.table("capture_events")
         .select("id, points_awarded")
-        .eq("player_id", player["id"])
+        .eq("attacker_id", player["id"])
         .eq("base_id", body.base_id)
-        .gte("created_at", (now - timedelta(seconds=10)).isoformat())
+        .gte("completed_at", (now - timedelta(seconds=10)).isoformat())
         .limit(1)
         .maybe_single()
         .execute()
@@ -314,6 +331,17 @@ def start_capture(
         _check_stickers, db=db, player_id=player["id"],
     )
 
+    # Let teammates see the capture in team chat (background)
+    if player.get("team_id"):
+        background_tasks.add_task(
+            _insert_team_capture_chat_message,
+            db=db,
+            team_id=player["team_id"],
+            username=player.get("username") or "A teammate",
+            base_name=base_name,
+            points=data.get("points_awarded", 0),
+        )
+
     return {
         "outcome":               data["outcome"],
         "points_awarded":        data["points_awarded"],
@@ -364,7 +392,7 @@ def fortify_base(
         .select("id")
         .eq("player_id", player["id"])
         .eq("base_id", body.base_id)
-        .eq("action", "fortify")
+        .eq("action", "fortified")  # base_history stores 'fortified', not 'fortify'
         .gte("created_at", (now - timedelta(seconds=10)).isoformat())
         .limit(1)
         .maybe_single()

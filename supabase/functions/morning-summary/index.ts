@@ -87,7 +87,33 @@ Deno.serve(async (req) => {
       .or(ownFilter)
       .or(`fortified_until.is.null,fortified_until.lt.${today}`);
 
-    if (!heldCount) continue;
+    if (!heldCount) {
+      // Zero-base players are the churn-risk cohort (new players, players who
+      // lost everything, and EVERYONE on the morning after the season reset).
+      // The only design-approved skip is 7-day inactivity — never silence these.
+      const { data: openBases } = await supabase
+        .from("base_ownership")
+        .select("base_id, capture_bonus_pts, bases!inner(name, city_id)")
+        .eq("bases.city_id", player.city_id)
+        .not("captured_by", "is", null)
+        .order("capture_bonus_pts", { ascending: false })
+        .limit(1);
+
+      const top = openBases?.[0];
+      const body = top
+        ? `${(top as any).bases?.name ?? "A nearby base"} is worth +${(top.capture_bonus_pts ?? 50) + 25} pts right now. Go take it.`
+        : "The district is wide open — every base is up for grabs. Capture your first one today.";
+
+      messages.push({
+        to: player.push_token,
+        title: "Your district awaits",
+        body,
+        sound: "default",
+        channelId: "morning-summary",
+        data: { type: "morning_summary", held_count: 0 },
+      });
+      continue;
+    }
 
     if (player.is_premium) {
       // ── PREMIUM INTELLIGENCE REPORT ──────────────────────────────────

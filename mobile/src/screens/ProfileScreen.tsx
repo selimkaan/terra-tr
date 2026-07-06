@@ -325,7 +325,7 @@ export default function ProfileScreen() {
     try {
       const updated = await playersApi.activatePremium();
       setPlayer(updated);
-      Alert.alert("Premium activated!", "20 capture tokens per day. Go dominate.");
+      Alert.alert("Premium activated!", "Auto-capture, auto-fortify, and the morning intel report are yours.");
     } catch (e: any) {
       Alert.alert("Error", e.message);
     } finally {
@@ -398,7 +398,7 @@ export default function ProfileScreen() {
             {"🦶  Auto-visit — walk within 100m of any held base and your visit starts automatically. Earn +10 pts on arrival, then +3 pts/hr while you stay."}
           </Text>
           <Text style={styles.premiumFeature}>
-            {"🪙  20 capture tokens per day — 4× the free limit, dominate your district."}
+            {"📊  Morning intel report — rising targets, at-risk bases, and your district rank in one daily push."}
           </Text>
         </View>
       </View>

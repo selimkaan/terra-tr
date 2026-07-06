@@ -131,18 +131,25 @@ def request_join(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     members = db.table("players").select("last_lat, last_lon").eq("team_id", team_id).execute()
-    near_any = False
-    for m in (members.data or []):
-        if m.get("last_lat") is not None and m.get("last_lon") is not None:
-            dist = haversine((body.lat, body.lon), (m["last_lat"], m["last_lon"]), unit=Unit.METERS)
-            if dist <= settings.team_join_radius_m:
-                near_any = True
-                break
-    if not near_any:
-        raise HTTPException(
-            status_code=400,
-            detail=f"You must be within {settings.team_join_radius_m / 1000:.1f}km of a team member to join",
+    located = [
+        m for m in (members.data or [])
+        if m.get("last_lat") is not None and m.get("last_lon") is not None
+    ]
+    # last_lat/lon is only recorded on capture. A brand-new team whose members
+    # haven't captured yet has no locations to check against — don't hard-block
+    # joining (teams must be playable from day one); the captain approval is
+    # still the human gate.
+    if located:
+        near_any = any(
+            haversine((body.lat, body.lon), (m["last_lat"], m["last_lon"]), unit=Unit.METERS)
+            <= settings.team_join_radius_m
+            for m in located
         )
+        if not near_any:
+            raise HTTPException(
+                status_code=400,
+                detail=f"You must be within {settings.team_join_radius_m / 1000:.1f}km of a team member to join",
+            )
 
     # Create join request
     req = db.table("team_join_requests").insert({
@@ -294,10 +301,18 @@ def get_team_by_code(code: str, db=Depends(get_db)):
 
 
 @router.get("/{team_id}")
-def get_team(team_id: str, db=Depends(get_db)):
+def get_team(
+    team_id: str,
+    player: dict = Depends(get_current_player),
+    db=Depends(get_db),
+):
     team = db.table("teams").select("*").eq("id", team_id).maybe_single().execute()
     if not team.data:
         raise HTTPException(status_code=404, detail="Team not found")
+    # The join code is for members to share — don't hand it to rivals browsing
+    # the leaderboard.
+    if player.get("team_id") != team_id:
+        team.data.pop("join_code", None)
     members = db.table("players").select("id, username, season_points, total_points, xp, all_time_captures").eq("team_id", team_id).execute()
     # Fetch all bases_held counts in a single query, then merge (avoids N+1)
     member_ids = [m["id"] for m in (members.data or [])]

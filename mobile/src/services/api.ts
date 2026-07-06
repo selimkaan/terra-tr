@@ -12,7 +12,7 @@ async function getAuthHeader(): Promise<Record<string, string>> {
   if (_authCache && now - _authCache.at < AUTH_CACHE_TTL) return _authCache.headers;
   const session = await supabase.auth.getSession();
   const token = session.data.session?.access_token;
-  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   _authCache = { headers, at: now };
   return headers;
 }
@@ -286,6 +286,8 @@ export interface Player {
   color: string | null;
   battle_wins: number;
   battle_losses: number;
+  /** Consecutive active days (any capture/fortify/visit). 0 until migration 067. */
+  daily_streak?: number;
 }
 
 export interface PlayerStats extends Player {

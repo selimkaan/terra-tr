@@ -287,7 +287,7 @@ function SceneEarn() {
 
   useEffect(() => {
     Animated.parallel([
-      Animated.timing(ptsTick, { toValue: 8, duration: 3000, easing: Easing.linear, useNativeDriver: false }),
+      Animated.timing(ptsTick, { toValue: 6, duration: 3000, easing: Easing.linear, useNativeDriver: false }),
       Animated.timing(clockRot, { toValue: 1, duration: 3000, easing: Easing.linear, useNativeDriver: true }),
       Animated.loop(Animated.sequence([
         Animated.timing(glow, { toValue: 1, duration: 600, useNativeDriver: true }),
@@ -296,7 +296,7 @@ function SceneEarn() {
     ]).start();
   }, []);
 
-  const ptsDisplay = ptsTick.interpolate({ inputRange: [0,8], outputRange: ["0","8"] });
+  const ptsDisplay = ptsTick.interpolate({ inputRange: [0,6], outputRange: ["0","6"] });
   const rotation   = clockRot.interpolate({ inputRange: [0,1], outputRange: ["0deg", "360deg"] });
 
   return (
@@ -548,7 +548,7 @@ function SceneCorridor() {
         <Text style={s.multText}>×1.75 pts / hr</Text>
       </Animated.View>
 
-      <Text style={s.sceneSub}>4+ connected bases = max bonus</Text>
+      <Text style={s.sceneSub}>4 connected bases = ×1.75 · 5+ = ×2.00 max</Text>
     </View>
   );
 }
@@ -705,7 +705,7 @@ function SceneCta() {
 
       <Animated.Text style={[s.logo, { opacity: logoOp }]}>TERRA</Animated.Text>
       <Animated.Text style={[s.ctaLine1, { opacity: line1Op }]}>
-        Nobody wants to be treated.
+        Your neighborhood is the board.
       </Animated.Text>
       <Animated.Text style={[s.ctaLine2, { opacity: line2Op }]}>
         Everybody wants to win.
@@ -755,6 +755,17 @@ export default function ExplainerScreen() {
       appActive.current = state === "active";
     });
     return () => sub.remove();
+  }, []);
+
+  // Mark seen immediately — killing the app mid-explainer must never force a
+  // full replay on next launch (the #1 first-run frustration).
+  useEffect(() => {
+    AsyncStorage.setItem(EXPLAINER_SEEN_KEY, "1").catch(() => {});
+  }, []);
+
+  const skip = useCallback(() => {
+    AsyncStorage.setItem(EXPLAINER_SEEN_KEY, "1").catch(() => {});
+    router.back();
   }, []);
 
   const advance = useCallback(() => {
@@ -827,6 +838,17 @@ export default function ExplainerScreen() {
       {/* Tap anywhere to skip ahead */}
       <Pressable style={StyleSheet.absoluteFill} onPress={advance} />
 
+      {/* Visible skip — rendered after the full-screen Pressable so it wins the touch */}
+      <Pressable
+        style={s.skipBtn}
+        onPress={skip}
+        hitSlop={12}
+        accessibilityRole="button"
+        accessibilityLabel="Skip intro"
+      >
+        <Text style={s.skipBtnText}>Skip ✕</Text>
+      </Pressable>
+
       {/* Scene counter */}
       <Text style={s.counter}>{scene + 1} / {SCENES.length}</Text>
     </View>
@@ -894,6 +916,22 @@ const s = StyleSheet.create({
     fontSize: 11,
     textAlign: "center",
     paddingBottom: 14,
+  },
+  skipBtn: {
+    position: "absolute",
+    top: 34,
+    right: 16,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: Theme.BORDER_LIGHT,
+  },
+  skipBtnText: {
+    color: "#CCCCCC",
+    fontSize: 13,
+    fontWeight: "600",
   },
   statBox: {
     backgroundColor: C.panel,

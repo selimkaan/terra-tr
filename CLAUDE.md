@@ -97,12 +97,12 @@ terra/
 
 ## Non-obvious Design Decisions
 
-- **Loss aversion is the primary movement driver** — the defender sprint generates the highest-intensity activity; protect this mechanic above all others
+- **Loss aversion is the primary movement driver** — the defender sprint generates the highest-intensity activity; protect this mechanic above all others. Implemented as the 2-hour revenge window: whoever just lost a base can retake it within 2h despite same-day protection and fortification (migration 068)
 - **Attackers always earn something** — even a 20-min hold before retake keeps points; never punish bold play
 - **Teams are playable from day one** — solo team of 1 is valid; no waiting period; join a team by being physically present within 1.5km
 - **No factions** — teams pick name and color only; no playstyle identities to explain or balance
 - **Monthly reset is the retention engine** — every 1st of the month is a fresh start; personal XP and achievements never reset
-- **24hr lock prevents burnout** — players cannot obsessively grind the same location
+- **Until-midnight lock prevents burnout** — a captured base is protected until local midnight (not a literal 24h), with the sole exception of the 2h revenge window for the previous owner/team
 - **GPS anti-spoofing is critical** — layered detection strategy defined in `design/design-decisions.md` §4; address before launch
 - **Team cap at 5 keeps competition tight** — diminishing returns 1.0×–2.2×; corridor bonus rewards geographic focus over raw size
 
@@ -118,7 +118,11 @@ See `design/design-decisions.md` for full rationale. Summary:
 - **Sleep tracking** — removed ✅
 - **GPS anti-spoofing** — layered detection (device + speed gate + community) ✅
 - **Team formation** — user-created, name + color only (no factions), 1.5km GPS check at join time, playable as team of 1 from day one, max 5 players, diminishing returns 1.0×–2.2× ✅
-- **Competitive balance** — 5 capture tokens/day flat, corridor bonus (+25–100% passive on connected bases, applies to solo players too) ✅
+- **Competitive balance** — 5 capture tokens/day flat FOR EVERYONE including premium (premium is convenience-only: auto-actions, analytics, intel report — never raw power); corridor bonus ×1.25–×2.00 passive on connected bases, singletons earn ×1.0 (applies to solo players too) ✅
+- **Team diminishing returns** — team-credited points scale 1.0×/1.4×/1.7×/2.0×/2.2× total by member count (migration 068); personal points unscaled ✅
+- **Fortify is defense, not income** — 0 pts for own base, +10 for a teammate's; blocks captures until midnight except the revenge window ✅
+- **Passive points only accrue 08:00–20:00 local** — holding pays while the game is live, nothing accrues overnight ✅
+- **Revenge window** — the player/team that just lost a base has 2 hours to retake it, bypassing same-day protection and fortification ✅
 - **Capture** — instant on proximity; be within 100m during 08:00–20:00 and tap capture ✅
 - **Team chat** — text only, last 50 messages, 7-day retention, system messages for game events ✅
 - **Season = month** — resets 1st of month; top team gets District Champions trophy; permanent on every team member's profile ✅
@@ -127,7 +131,7 @@ See `design/design-decisions.md` for full rationale. Summary:
 - **FTUE** — map tooltip → highlighted nearest base → guided capture → completion message → normal play; account created after first capture ✅
 - **District visibility** — 5km radius for all district mechanics (map, leaderboard, morning summary) ✅
 - **Shareable moments** — auto-generated card on notable events; locally generated; one-tap native share ✅
-- **Privacy model** — squad sees each other in real-time; enemies anonymous and only revealed during active capture ✅
+- **Privacy model** — squad sees each other in real-time; enemies anonymous on the map (usernames masked server-side in base list/detail APIs); names appear only in capture events and notifications ✅
 - **Morning summary** — single daily push at 07:45 local time; bases held, points earned, vulnerable bases; skipped if inactive 7+ days ✅
 - **Solo path + friend system** — solo play from day one, points carry over; add friends by username/QR/proximity; request/invite to join team; captain approval gate ✅
 - **Base ownership model** — all bases start neutral, no pre-assigned factions; bases persist until physically captured; 24hr lock still applies per capture event ✅
