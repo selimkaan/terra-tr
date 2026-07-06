@@ -40,3 +40,9 @@ logs/
 .vscode/
 *.swp
 supabase/supabase/
+
+# Store submission secrets — never commit
+mobile/google-services-key.json
+google-services-key.json
+*.p8
+mobile/ios/build/
