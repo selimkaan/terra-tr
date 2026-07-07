@@ -18,7 +18,7 @@ State is stored in visit_bonuses:
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 
 log = logging.getLogger("terra")
@@ -139,28 +139,48 @@ def claim_visit(
                 detail=f"Daily visit limit reached ({settings.visit_max_bases_per_day} bases per day)",
             )
 
-    # 6. Upsert visit record
+    # 6. Claim the visit ATOMICALLY, then award only if this request won the claim.
+    #    Without this, a burst of concurrent requests all pass the check-then-write
+    #    above and each call increment_player_pts, awarding ~12×+3 for one tick while
+    #    claim_count only advances by 1. The guards below make the DB row the single
+    #    source of truth: exactly one concurrent request mutates it.
     if existing.data:
         new_count = existing.data["claim_count"] + 1
-        db.table("visit_bonuses").update({
-            "last_claimed_at": now.isoformat(),
-            "claim_count":     new_count,
-            # points = 10 (first) + 3 per subsequent tick
-            "points":          VISIT_FIRST_PTS + (new_count - 1) * VISIT_PTS,
-        }).eq("id", existing.data["id"]).execute()
+        # Guarded UPDATE: only claim if last_claimed_at is still older than the
+        # interval. The row lock serializes concurrent ticks — the first wins and
+        # bumps last_claimed_at to now; the rest match zero rows and award nothing.
+        cutoff = (now - timedelta(seconds=settings.visit_min_interval_secs)).isoformat()
+        claimed = (
+            db.table("visit_bonuses")
+            .update({
+                "last_claimed_at": now.isoformat(),
+                "claim_count":     new_count,
+                "points":          VISIT_FIRST_PTS + (new_count - 1) * VISIT_PTS,
+            })
+            .eq("id", existing.data["id"])
+            .lte("last_claimed_at", cutoff)
+            .execute()
+        )
+        if not claimed.data:
+            raise HTTPException(status_code=429, detail="Visit already claimed — come back later")
+        pts = VISIT_PTS
     else:
-        db.table("visit_bonuses").insert({
-            "player_id":       player["id"],
-            "base_id":         body.base_id,
-            "visit_date":      today,
-            "last_claimed_at": now.isoformat(),
-            "claim_count":     1,
-            "points":          VISIT_FIRST_PTS,
-        }).execute()
+        # First visit: UNIQUE(player_id, base_id, visit_date) makes concurrent
+        # first-visits fail-safe — the loser's insert raises and awards nothing.
+        try:
+            db.table("visit_bonuses").insert({
+                "player_id":       player["id"],
+                "base_id":         body.base_id,
+                "visit_date":      today,
+                "last_claimed_at": now.isoformat(),
+                "claim_count":     1,
+                "points":          VISIT_FIRST_PTS,
+            }).execute()
+        except Exception:
+            raise HTTPException(status_code=409, detail="Visit already registered")
+        pts = VISIT_FIRST_PTS
 
-    # 7. Award points to player (and team)
-    # First visit of the day earns the flat arrival bonus; subsequent ticks earn 3 pts each.
-    pts = VISIT_FIRST_PTS if not existing.data else VISIT_PTS
+    # 7. Award points to player (and team) — only reached when the claim above won.
 
     # Atomic increment via RPC — avoids read-then-write race when two
     # visit claims arrive concurrently for the same player.

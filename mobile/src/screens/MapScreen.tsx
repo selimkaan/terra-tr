@@ -361,7 +361,7 @@ export default function MapScreen() {
           ? `+${res.points_awarded} capture bonus!${dailyBonusMsg}`
           : "Ownership transferred — bonus already claimed today.";
         const updatedBases = useGameStore.getState().bases;
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = new Date().toLocaleDateString("en-CA"); // local date (matches server + BasePanelSheet)
         const p = useGameStore.getState().player;
         const nextTarget = updatedBases
           .filter(
@@ -405,9 +405,14 @@ export default function MapScreen() {
   // Claim the visit on the server FIRST, then report the real result — the old
   // flow showed "+10 pts!" optimistically and lied whenever the server rejected
   // (daily cap of 3, out of range, base flipped, speed gate).
+  const visitInFlight = useRef<Set<string>>(new Set());
   const handleVisit = useCallback(async (base: Base) => {
     if (!userLat || !userLon) return;
     if (activeVisitIds.has(base.id)) { triggerVisit(base); return; }
+    // Synchronous in-flight guard — rapid double-taps fired the claim twice
+    // before state updated, producing a success alert then an error alert.
+    if (visitInFlight.current.has(base.id)) return;
+    visitInFlight.current.add(base.id);
     try {
       const res = await visitApi.claim(base.id, userLat, userLon);
       triggerVisit(base); // start tracking for subsequent +3/hr ticks
@@ -415,6 +420,8 @@ export default function MapScreen() {
       playersApi.getMe().then(setPlayer).catch(() => {});
     } catch (e: any) {
       Alert.alert("Can't visit yet", friendlyError(e.message));
+    } finally {
+      visitInFlight.current.delete(base.id);
     }
   }, [userLat, userLon, activeVisitIds, triggerVisit]);
 
@@ -735,7 +742,7 @@ export default function MapScreen() {
   // Auto-navigate during FTUE — find nearest capturable base
   useEffect(() => {
     if (ftueStep < 1 || ftueStep > 3 || !userLat || !userLon || bases.length === 0) return;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString("en-CA"); // local date
     const capturable = bases.filter(
       (b) =>
         b.captured_by !== player?.id &&
@@ -912,7 +919,7 @@ export default function MapScreen() {
   // barricade without obscuring the circle color underneath.
   // Inner radius 24m / outer radius 38m gives clear teeth at street-level zoom.
   const geoJsonFortified = React.useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = new Date().toLocaleDateString("en-CA"); // local date (matches server + BasePanelSheet)
     const TEETH = 10;
     const INNER_M = 24;
     const OUTER_M = 38;
@@ -920,7 +927,7 @@ export default function MapScreen() {
     const features = bases
       .filter((b) =>
         b.fortified_until === todayStr ||
-        (b.captured_at && new Date(b.captured_at).toISOString().slice(0, 10) === todayStr)
+        (b.captured_at && new Date(b.captured_at).toLocaleDateString("en-CA") === todayStr)
       )
       .map((b) => {
         const cosLat = Math.cos((b.lat * Math.PI) / 180);

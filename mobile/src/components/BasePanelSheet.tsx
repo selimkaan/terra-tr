@@ -566,13 +566,14 @@ export default function BasePanelSheet({
                   </Text>
                 </View>
               ) : inRange ? (
-                captureTokens === 0 ? (
+                // Ghost bases cost no token — free players with 0 tokens can still take them.
+                captureTokens === 0 && !base.is_ghost ? (
                   <View style={[styles.btn, styles.btnOwned]}>
                     <Text style={[styles.btnText, styles.btnTextMuted]}>No captures left — refills at midnight</Text>
                   </View>
                 ) : (
                   <Pressable style={[styles.btn, styles.btnCapture]} onPress={onCapture} accessibilityLabel={canRevenge ? "Recapture this base" : "Capture this base"} accessibilityRole="button">
-                    <Text style={styles.btnText}>{canRevenge ? "Recapture — Revenge!" : "Capture"}</Text>
+                    <Text style={styles.btnText}>{base.is_ghost ? "Capture (free — ghost base)" : canRevenge ? "Recapture — Revenge!" : "Capture"}</Text>
                   </Pressable>
                 )
               ) : (

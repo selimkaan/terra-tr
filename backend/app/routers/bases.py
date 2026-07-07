@@ -106,6 +106,7 @@ def list_bases(
     lon: float = Query(..., description="Player longitude"),
     city_id: str = Query(None, description="City ID (optional, for backward compat)"),
     radius_m: int = Query(5000, description="Search radius in meters"),
+    _player: dict = Depends(get_current_player),  # require auth — was open to anon scraping + region-gen abuse
     db=Depends(get_db),
 ):
     """Return all approved bases within radius of player, with ownership info.
@@ -286,7 +287,11 @@ def flag_base(
 
 
 @router.get("/{base_id}")
-def get_base(base_id: str, db=Depends(get_db)):
+def get_base(
+    base_id: str,
+    _player: dict = Depends(get_current_player),  # require auth
+    db=Depends(get_db),
+):
     result = db.table("bases_with_owner").select("*").eq("id", base_id).maybe_single().execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Base not found")
