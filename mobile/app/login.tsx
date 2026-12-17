@@ -18,10 +18,13 @@ import {
 import { router } from "expo-router";
 import { supabase } from "../src/services/supabase";
 import { playersApi, clearAuthCache } from "../src/services/api";
+import Constants from "expo-constants";
 import { useGameStore } from "../src/store/useGameStore";
 
 const USERNAME_RE = /^[A-Za-z0-9_\-]{3,20}$/;
 const toEmail = (u: string) => `${u.toLowerCase()}@terra.game`;
+const DEFAULT_CITY: string =
+  (Constants.expoConfig?.extra?.defaultCityId as string | undefined) ?? "palo-alto-ca";
 
 export default function LoginScreen() {
   const setPlayer = useGameStore((s) => s.setPlayer);
@@ -76,7 +79,7 @@ export default function LoginScreen() {
             const result = await playersApi.nearestCity(pos.coords.latitude, pos.coords.longitude);
             cityId = result.city_id;
           } catch {
-            cityId = "palo-alto-ca";
+            cityId = DEFAULT_CITY;
           }
         }
         await playersApi.register(name, cityId);
@@ -110,7 +113,7 @@ export default function LoginScreen() {
         player = await playersApi.getMe();
       } catch {
         const existing = useGameStore.getState().player;
-        const cityId = existing?.city_id ?? "palo-alto-ca";
+        const cityId = existing?.city_id ?? DEFAULT_CITY;
         player = await playersApi.register(name, cityId);
       }
       setPlayer(player);

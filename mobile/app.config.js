@@ -1,8 +1,40 @@
+// Terra app config.
+// APP_ENV seçer hangi uygulamanın derleneceğini:
+//   - APP_ENV=turkiye  -> "Terra.tr" (ayrı bundle id, ayrı EAS projesi, varsayılan şehir İstanbul)
+//   - diğer her değer  -> orijinal "Terra" (değişmedi)
+// Değerler EAS build profilinin `env` alanından veya EAS ortam değişkenlerinden gelir.
+
+const APP_ENV = process.env.APP_ENV || "production";
+const IS_TR = APP_ENV === "turkiye";
+
+const variant = IS_TR
+  ? {
+      name: "Terra.tr",
+      slug: process.env.EAS_SLUG || "terra-tr",
+      scheme: "terratr",
+      bundleIdentifier: process.env.IOS_BUNDLE_ID || "com.terra.game.tr",
+      androidPackage: process.env.ANDROID_PACKAGE || "com.terra.game.tr",
+      easProjectId: process.env.EAS_PROJECT_ID,
+      defaultCityId: process.env.EXPO_PUBLIC_DEFAULT_CITY_ID || "istanbul-tr",
+      locationText:
+        "Terra.tr, yakınındaki üsleri haritada göstermek için konumunu kullanır.",
+    }
+  : {
+      name: "Terra",
+      slug: "terra",
+      scheme: "terra",
+      bundleIdentifier: "com.terra.game",
+      androidPackage: "com.terra.game",
+      easProjectId: "a7b91442-c7ee-436d-81c0-766b8ebfe305",
+      defaultCityId: process.env.EXPO_PUBLIC_DEFAULT_CITY_ID || "palo-alto-ca",
+      locationText: "Terra uses your location to show nearby bases on the map.",
+    };
+
 export default {
   expo: {
-    name: "Terra",
-    slug: "terra",
-    scheme: "terra",
+    name: variant.name,
+    slug: variant.slug,
+    scheme: variant.scheme,
     version: "1.0.0",
     orientation: "portrait",
     icon: "./assets/icon.png",
@@ -15,10 +47,9 @@ export default {
     assetBundlePatterns: ["**/*"],
     ios: {
       supportsTablet: false,
-      bundleIdentifier: "com.terra.game",
+      bundleIdentifier: variant.bundleIdentifier,
       infoPlist: {
-        NSLocationWhenInUseUsageDescription:
-          "Terra uses your location to show nearby bases on the map.",
+        NSLocationWhenInUseUsageDescription: variant.locationText,
         ITSAppUsesNonExemptEncryption: false,
       },
     },
@@ -27,7 +58,7 @@ export default {
         foregroundImage: "./assets/adaptive-icon.png",
         backgroundColor: "#0D0D0D",
       },
-      package: "com.terra.game",
+      package: variant.androidPackage,
       permissions: [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -38,8 +69,7 @@ export default {
       [
         "expo-location",
         {
-          locationWhenInUsePermission:
-            "Terra uses your location to show nearby bases on the map.",
+          locationWhenInUsePermission: variant.locationText,
           isIosBackgroundLocationEnabled: false,
           isAndroidBackgroundLocationEnabled: false,
         },
@@ -62,13 +92,13 @@ export default {
       ],
     ],
     extra: {
+      appEnv: APP_ENV,
       supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,
       supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
       apiUrl: process.env.EXPO_PUBLIC_API_URL,
       mapboxToken: process.env.EXPO_PUBLIC_MAPBOX_TOKEN,
-      eas: {
-        projectId: "a7b91442-c7ee-436d-81c0-766b8ebfe305",
-      },
+      defaultCityId: variant.defaultCityId,
+      eas: variant.easProjectId ? { projectId: variant.easProjectId } : {},
     },
   },
 };

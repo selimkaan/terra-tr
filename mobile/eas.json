@@ -49,6 +49,24 @@
       "env": {
         "APP_ENV": "production"
       }
+    },
+    "turkiye": {
+      "autoIncrement": true,
+      "environment": "production",
+      "ios": {
+        "buildConfiguration": "Release"
+      },
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "APP_ENV": "turkiye",
+        "EAS_PROJECT_ID": "__EAS_PROJECT_ID__",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://jineanljtifsfiadcudb.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImppbmVhbmxqdGlmc2ZpYWRjdWRiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc0NTQ5MDMsImV4cCI6MjExMzAzMDkwM30.lzLD6N_Vd4vSjhTKtLrW0xIIMIEAzR3c8hulM19wW4w",
+        "EXPO_PUBLIC_API_URL": "__TR_API_URL__",
+        "EXPO_PUBLIC_DEFAULT_CITY_ID": "istanbul-tr"
+      }
     }
   },
   "submit": {
@@ -62,6 +80,9 @@
         "serviceAccountKeyPath": "./google-services-key.json",
         "track": "internal"
       }
+    },
+    "turkiye": {
+      "ios": {}
     }
   }
 }

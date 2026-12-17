@@ -7,6 +7,7 @@ import * as Location from "expo-location";
 import { supabase } from "../src/services/supabase";
 import { useGameStore } from "../src/store/useGameStore";
 import { playersApi, clearAuthCache } from "../src/services/api";
+import Constants from "expo-constants";
 
 export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
   return (
@@ -31,7 +32,8 @@ const errStyles = StyleSheet.create({
 });
 
 
-const FALLBACK_CITY = "palo-alto-ca";
+const FALLBACK_CITY: string =
+  (Constants.expoConfig?.extra?.defaultCityId as string | undefined) ?? "palo-alto-ca";
 
 async function detectCityId(): Promise<string> {
   try {
