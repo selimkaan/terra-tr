@@ -61,10 +61,10 @@
       },
       "env": {
         "APP_ENV": "turkiye",
-        "EAS_PROJECT_ID": "__EAS_PROJECT_ID__",
+        "EAS_PROJECT_ID": "bbfd6311-b249-4c21-ac7f-b665d3701732",
         "EXPO_PUBLIC_SUPABASE_URL": "https://jineanljtifsfiadcudb.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImppbmVhbmxqdGlmc2ZpYWRjdWRiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc0NTQ5MDMsImV4cCI6MjExMzAzMDkwM30.lzLD6N_Vd4vSjhTKtLrW0xIIMIEAzR3c8hulM19wW4w",
-        "EXPO_PUBLIC_API_URL": "__TR_API_URL__",
+        "EXPO_PUBLIC_API_URL": "https://7kickeoozw6ba5b0zqd2khss.159.69.25.94.sslip.io",
         "EXPO_PUBLIC_DEFAULT_CITY_ID": "istanbul-tr"
       }
     }
